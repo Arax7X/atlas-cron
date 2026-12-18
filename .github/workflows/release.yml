@@ -85,10 +85,10 @@ jobs:
         run: |
           shopt -s nullglob
           FILES=(atlas-cron-*.tar.gz atlas-cron-*.zip)
-          NOTES=$(awk "/^## \[${GITHUB_REF_NAME#v}\]/{flag=1;next}/^## \[/{flag=0}flag" CHANGELOG.md)
+          NOTES=$(awk "/^## \[${TAG#v}\]/{flag=1;next}/^## \[/{flag=0}flag" CHANGELOG.md)
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber
-            gh release edit "$TAG" --notes "$NOTES"
+            [ -n "$NOTES" ] && gh release edit "$TAG" --notes "$NOTES" || true
           else
             gh release create "$TAG" "${FILES[@]}" --title "atlas-cron $TAG" --notes "$NOTES"
           fi
