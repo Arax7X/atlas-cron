@@ -1,0 +1,124 @@
+//! Reading crontab-style files.
+//!
+//! ```text
+//! # Comments and blank lines are ignored.
+//! TZ=Europe/Amsterdam
+//!
+//! */5 * * * *        ./scripts/sync.sh
+//! 0 3 * * *          pg_dump app > backup.sql
+//! @hourly            curl -fsS https://example.com/ping
+//! ```
+//!
+//! A `TZ=` line sets the time zone for the whole file. Each job line is five
+//! cron fields (or one `@macro`) followed by the command.
+
+use crate::schedule::{ParseError, Schedule};
+use std::fmt;
+
+#[derive(Debug, Clone)]
+pub struct Entry {
+    /// 1-based line number in the file.
+    pub line: usize,
+    pub schedule: Schedule,
+    pub command: String,
+}
+
+impl Entry {
+    /// A short label for logs: the command, cut to 48 characters.
+    pub fn label(&self) -> String {
+        let c = self.command.trim();
+        if c.chars().count() > 48 {
+            format!("{}…", c.chars().take(47).collect::<String>())
+        } else {
+            c.to_string()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CronFile {
+    pub timezone: Option<String>,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl fmt::Display for FileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for FileError {}
+
+impl CronFile {
+    /// Parses the whole file and reports every bad line, not just the first.
+    pub fn parse(text: &str) -> Result<CronFile, Vec<FileError>> {
+        let mut file = CronFile::default();
+        let mut errors = Vec::new();
+
+        for (i, raw) in text.lines().enumerate() {
+            let line = i + 1;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some(tz) = trimmed
+                .strip_prefix("TZ=")
+                .or_else(|| trimmed.strip_prefix("CRON_TZ="))
+            {
+                file.timezone = Some(tz.trim().to_string());
+                continue;
+            }
+
+            let (expr, command) = if trimmed.starts_with('@') {
+                match trimmed.split_once(char::is_whitespace) {
+                    Some((m, rest)) => (m.to_string(), rest.trim().to_string()),
+                    None => (trimmed.to_string(), String::new()),
+                }
+            } else {
+                let mut fields = Vec::new();
+                let mut rest = trimmed;
+                for _ in 0..5 {
+                    rest = rest.trim_start();
+                    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                    if end == 0 {
+                        break;
+                    }
+                    fields.push(&rest[..end]);
+                    rest = &rest[end..];
+                }
+                (fields.join(" "), rest.trim().to_string())
+            };
+
+            if command.is_empty() {
+                errors.push(FileError {
+                    line,
+                    message: "missing command after the schedule".into(),
+                });
+                continue;
+            }
+            match Schedule::parse(&expr) {
+                Ok(schedule) => file.entries.push(Entry {
+                    line,
+                    schedule,
+                    command,
+                }),
+                Err(ParseError { field, message }) => errors.push(FileError {
+                    line,
+                    message: format!("{field} field: {message}"),
+                }),
+            }
+        }
+
+        if errors.is_empty() {
+            Ok(file)
+        } else {
+            Err(errors)
+        }
+    }
+}

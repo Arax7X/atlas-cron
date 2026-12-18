@@ -1,0 +1,18 @@
+# Example atlas-cron file.
+# Each line: five cron fields (or an @macro), then the command to run.
+TZ=Europe/Amsterdam
+
+# Every minute: write a heartbeat line
+*        *    * * *        echo "heartbeat $(date +%H:%M:%S)"
+
+# Weekdays at 09:00: a morning report
+0        9    * * mon-fri  ./scripts/morning-report.sh
+
+# Every 15 minutes during office hours
+*/15     9-17 * * mon-fri  curl -fsS https://example.com/health > /dev/null
+
+# Nightly backup at 02:30 (runs at 03:00 on the night clocks spring forward)
+30       2    * * *        pg_dump app > "backup-$(date +%F).sql"
+
+# Last day of every month
+0        18   L * *        ./scripts/month-end.sh
