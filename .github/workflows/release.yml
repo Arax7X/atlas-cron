@@ -27,9 +27,10 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
+          # One macOS runner builds both Mac targets (Apple Silicon natively,
+          # Intel by cross-compiling), because macOS runners are the scarcest.
           - target: aarch64-apple-darwin
-            os: macos-latest
-          - target: x86_64-apple-darwin
+            extra: x86_64-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
             os: windows-latest
@@ -40,21 +41,25 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.target }}${{ matrix.extra && format(',{0}', matrix.extra) || '' }}
       - run: cargo build --release --target ${{ matrix.target }}
+      - if: matrix.extra
+        run: cargo build --release --target ${{ matrix.extra }}
       - name: Package
         shell: bash
         run: |
-          NAME=atlas-cron-${TAG}-${{ matrix.target }}
-          mkdir "$NAME"
-          cp README.md LICENSE examples/jobs.cron "$NAME"/
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            cp target/${{ matrix.target }}/release/atlas-cron.exe "$NAME"/
-            7z a "$NAME.zip" "$NAME" > /dev/null
-          else
-            cp target/${{ matrix.target }}/release/atlas-cron "$NAME"/
-            tar czf "$NAME.tar.gz" "$NAME"
-          fi
+          for T in ${{ matrix.target }} ${{ matrix.extra }}; do
+            NAME=atlas-cron-${TAG}-$T
+            mkdir "$NAME"
+            cp README.md LICENSE examples/jobs.cron "$NAME"/
+            if [ "${{ runner.os }}" = "Windows" ]; then
+              cp target/$T/release/atlas-cron.exe "$NAME"/
+              7z a "$NAME.zip" "$NAME" > /dev/null
+            else
+              cp target/$T/release/atlas-cron "$NAME"/
+              tar czf "$NAME.tar.gz" "$NAME"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
@@ -62,6 +67,8 @@ jobs:
 
   release:
     needs: build
+    # Attach whatever built, even if one platform failed or was cancelled.
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,14 +77,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      - name: Check something was built
+        run: ls atlas-*.tar.gz atlas-*.zip 2>/dev/null | grep -q .
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s nullglob
+          FILES=(atlas-cron-*.tar.gz atlas-cron-*.zip)
           NOTES=$(awk "/^## \[${GITHUB_REF_NAME#v}\]/{flag=1;next}/^## \[/{flag=0}flag" CHANGELOG.md)
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" atlas-cron-*.tar.gz atlas-cron-*.zip --clobber
+            gh release upload "$TAG" "${FILES[@]}" --clobber
             gh release edit "$TAG" --notes "$NOTES"
           else
-            gh release create "$TAG" atlas-cron-*.tar.gz atlas-cron-*.zip --title "atlas-cron $TAG" --notes "$NOTES"
+            gh release create "$TAG" "${FILES[@]}" --title "atlas-cron $TAG" --notes "$NOTES"
           fi
