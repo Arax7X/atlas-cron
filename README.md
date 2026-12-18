@@ -127,7 +127,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-CI runs on Linux, macOS and Windows. Pushing a `v*` tag builds release binaries for all three automatically.
+CI runs on Linux, macOS and Windows. Publishing a release on GitHub builds binaries for all three and attaches them automatically.
 
 ## License
 
