@@ -1,0 +1,364 @@
+use atlas_cron::{CronFile, Fired, Schedule, Scheduler};
+use chrono::{DateTime, TimeZone, Utc};
+use chrono_tz::America::New_York;
+use chrono_tz::Europe::Amsterdam;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+fn utc(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(y, mo, d, h, mi, s).unwrap()
+}
+
+fn next_n(expr: &str, from: DateTime<Utc>, n: usize) -> Vec<String> {
+    let s: Schedule = expr.parse().unwrap();
+    s.upcoming(&from)
+        .take(n)
+        .map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
+        .collect()
+}
+
+#[test]
+fn every_minute() {
+    assert_eq!(
+        next_n("* * * * *", utc(2026, 1, 1, 0, 0, 30), 3),
+        [
+            "2026-01-01 00:01:00",
+            "2026-01-01 00:02:00",
+            "2026-01-01 00:03:00"
+        ]
+    );
+}
+
+#[test]
+fn strictly_after_the_given_time() {
+    assert_eq!(
+        next_n("0 9 * * *", utc(2026, 1, 1, 9, 0, 0), 1),
+        ["2026-01-02 09:00:00"]
+    );
+}
+
+#[test]
+fn steps_ranges_and_lists() {
+    assert_eq!(
+        next_n("*/20 9-10 * * *", utc(2026, 1, 1, 10, 30, 0), 3),
+        [
+            "2026-01-01 10:40:00",
+            "2026-01-02 09:00:00",
+            "2026-01-02 09:20:00"
+        ]
+    );
+    assert_eq!(next_n("5/15 * * * *", utc(2026, 1, 1, 0, 0, 0), 4).len(), 4);
+    assert_eq!(
+        next_n("5/15 * * * *", utc(2026, 1, 1, 0, 0, 0), 4),
+        [
+            "2026-01-01 00:05:00",
+            "2026-01-01 00:20:00",
+            "2026-01-01 00:35:00",
+            "2026-01-01 00:50:00"
+        ]
+    );
+    assert_eq!(
+        next_n("0 0 1,15 * *", utc(2026, 1, 2, 0, 0, 0), 2),
+        ["2026-01-15 00:00:00", "2026-02-01 00:00:00"]
+    );
+}
+
+#[test]
+fn weekday_names_and_weekends() {
+    // 2026-12-18 is a Friday.
+    assert_eq!(
+        next_n("0 9 * * mon-fri", utc(2026, 12, 18, 10, 0, 0), 2),
+        ["2026-12-21 09:00:00", "2026-12-22 09:00:00"]
+    );
+    assert_eq!(
+        next_n("0 9 * * sat,sun", utc(2026, 12, 18, 10, 0, 0), 2),
+        ["2026-12-19 09:00:00", "2026-12-20 09:00:00"]
+    );
+    // 7 is also Sunday, and wrap-around ranges work.
+    assert_eq!(
+        next_n("0 9 * * 7", utc(2026, 12, 18, 10, 0, 0), 1),
+        ["2026-12-20 09:00:00"]
+    );
+    assert_eq!(
+        next_n("0 9 * * fri-mon", utc(2026, 12, 18, 10, 0, 0), 3),
+        [
+            "2026-12-19 09:00:00",
+            "2026-12-20 09:00:00",
+            "2026-12-21 09:00:00"
+        ]
+    );
+}
+
+#[test]
+fn month_names() {
+    assert_eq!(
+        next_n("0 0 1 jun *", utc(2026, 12, 18, 0, 0, 0), 1),
+        ["2027-06-01 00:00:00"]
+    );
+}
+
+#[test]
+fn day_of_month_or_day_of_week_when_both_set() {
+    // Classic cron: the 13th OR any Friday.
+    let runs = next_n("0 0 13 * fri", utc(2027, 1, 1, 0, 0, 0), 4);
+    assert_eq!(
+        runs,
+        [
+            "2027-01-08 00:00:00",
+            "2027-01-13 00:00:00",
+            "2027-01-15 00:00:00",
+            "2027-01-22 00:00:00"
+        ]
+    );
+}
+
+#[test]
+fn last_day_of_month_including_leap_years() {
+    assert_eq!(
+        next_n("0 0 L * *", utc(2028, 1, 15, 0, 0, 0), 3),
+        [
+            "2028-01-31 00:00:00",
+            "2028-02-29 00:00:00",
+            "2028-03-31 00:00:00"
+        ]
+    );
+}
+
+#[test]
+fn leap_day_only_schedule() {
+    assert_eq!(
+        next_n("0 12 29 2 *", utc(2026, 3, 1, 0, 0, 0), 1),
+        ["2028-02-29 12:00:00"]
+    );
+}
+
+#[test]
+fn impossible_schedule_never_runs() {
+    let s: Schedule = "0 0 30 2 *".parse().unwrap();
+    assert!(s.next_after(&utc(2026, 1, 1, 0, 0, 0)).is_none());
+}
+
+#[test]
+fn seconds_field() {
+    assert_eq!(
+        next_n("*/20 * * * * *", utc(2026, 1, 1, 0, 0, 5), 3),
+        [
+            "2026-01-01 00:00:20",
+            "2026-01-01 00:00:40",
+            "2026-01-01 00:01:00"
+        ]
+    );
+}
+
+#[test]
+fn macros() {
+    assert_eq!(
+        next_n("@daily", utc(2026, 1, 1, 5, 0, 0), 1),
+        ["2026-01-02 00:00:00"]
+    );
+    assert_eq!(
+        next_n("@hourly", utc(2026, 1, 1, 5, 10, 0), 1),
+        ["2026-01-01 06:00:00"]
+    );
+    assert_eq!(
+        next_n("@weekly", utc(2026, 12, 18, 0, 0, 0), 1),
+        ["2026-12-20 00:00:00"]
+    );
+    assert_eq!(
+        next_n("@monthly", utc(2026, 12, 18, 0, 0, 0), 1),
+        ["2027-01-01 00:00:00"]
+    );
+    assert_eq!(
+        next_n("@yearly", utc(2026, 12, 18, 0, 0, 0), 1),
+        ["2027-01-01 00:00:00"]
+    );
+}
+
+#[test]
+fn year_boundary() {
+    assert_eq!(
+        next_n("59 23 31 12 *", utc(2026, 12, 31, 23, 59, 0), 1),
+        ["2027-12-31 23:59:00"]
+    );
+}
+
+#[test]
+fn time_zone_offsets() {
+    let s: Schedule = "0 9 * * *".parse().unwrap();
+    let from = Amsterdam.with_ymd_and_hms(2026, 12, 18, 10, 0, 0).unwrap();
+    assert_eq!(
+        s.next_after(&from).unwrap().to_rfc3339(),
+        "2026-12-19T09:00:00+01:00"
+    );
+    let summer = Amsterdam.with_ymd_and_hms(2026, 7, 1, 10, 0, 0).unwrap();
+    assert_eq!(
+        s.next_after(&summer).unwrap().to_rfc3339(),
+        "2026-07-02T09:00:00+02:00"
+    );
+}
+
+#[test]
+fn spring_forward_gap_runs_right_after_the_jump() {
+    // Amsterdam skips 02:00-02:59 on 2026-03-29.
+    let s: Schedule = "30 2 * * *".parse().unwrap();
+    let from = Amsterdam.with_ymd_and_hms(2026, 3, 28, 12, 0, 0).unwrap();
+    let runs: Vec<String> = s.upcoming(&from).take(2).map(|t| t.to_rfc3339()).collect();
+    assert_eq!(runs, ["2026-03-29T03:00:00+02:00", "2026-03-30T02:30:00+02:00"]);
+}
+
+#[test]
+fn spring_forward_does_not_double_fire() {
+    let s: Schedule = "*/30 * * * *".parse().unwrap();
+    let from = Amsterdam.with_ymd_and_hms(2026, 3, 29, 1, 15, 0).unwrap();
+    let runs: Vec<String> = s
+        .upcoming(&from)
+        .take(4)
+        .map(|t| t.format("%H:%M%:z").to_string())
+        .collect();
+    assert_eq!(runs, ["01:30+01:00", "03:00+02:00", "03:30+02:00", "04:00+02:00"]);
+}
+
+#[test]
+fn fall_back_repeated_hour_fires_once() {
+    // Amsterdam repeats 02:00-02:59 on 2026-10-25.
+    let s: Schedule = "30 2 * * *".parse().unwrap();
+    let from = Amsterdam.with_ymd_and_hms(2026, 10, 24, 12, 0, 0).unwrap();
+    let runs: Vec<String> = s.upcoming(&from).take(2).map(|t| t.to_rfc3339()).collect();
+    assert_eq!(runs, ["2026-10-25T02:30:00+02:00", "2026-10-26T02:30:00+01:00"]);
+}
+
+#[test]
+fn new_york_dst() {
+    let s: Schedule = "0 2 * * *".parse().unwrap();
+    let from = New_York.with_ymd_and_hms(2026, 3, 7, 12, 0, 0).unwrap();
+    let runs: Vec<String> = s.upcoming(&from).take(2).map(|t| t.to_rfc3339()).collect();
+    assert_eq!(runs, ["2026-03-08T03:00:00-04:00", "2026-03-09T02:00:00-04:00"]);
+}
+
+#[test]
+fn matches() {
+    let s: Schedule = "*/15 9-17 * * mon-fri".parse().unwrap();
+    assert!(s.matches(&utc(2026, 12, 18, 9, 45, 0)));
+    assert!(!s.matches(&utc(2026, 12, 19, 9, 45, 0))); // Saturday
+    assert!(!s.matches(&utc(2026, 12, 18, 9, 46, 0)));
+}
+
+#[test]
+fn parse_errors_name_the_field() {
+    let cases = [
+        ("61 * * * *", "minute"),
+        ("* 24 * * *", "hour"),
+        ("* * 0 * *", "day-of-month"),
+        ("* * * 13 *", "month"),
+        ("* * * * funday", "day-of-week"),
+        ("*/0 * * * *", "minute"),
+        ("* * * *", "expression"),
+        ("@sometimes", "expression"),
+        ("* * 20-10 * *", "day-of-month"),
+    ];
+    for (expr, field) in cases {
+        let err = expr.parse::<Schedule>().unwrap_err();
+        assert_eq!(err.field, field, "{expr}: {err}");
+    }
+}
+
+#[test]
+fn explanations() {
+    let cases = [
+        ("30 9 * * mon-fri", "At 09:30, Monday through Friday"),
+        (
+            "*/15 9-17 * * mon-fri",
+            "Every 15 minutes, between 09:00 and 17:59, Monday through Friday",
+        ),
+        ("0 0 L * *", "At 00:00, on the last day of the month"),
+        ("0 0 1,15 * *", "At 00:00, on the 1st and 15th of the month"),
+        ("@hourly", "At the start of every hour"),
+        ("15 * * * *", "At 15 minutes past every hour"),
+        ("0 */2 * * *", "At :00, every 2 hours"),
+        ("*/10 * * * * *", "Every 10 seconds"),
+        ("0 9,17 * * *", "At 09:00 and 17:00"),
+        ("0 0 13 * fri", "At 00:00, on the 13th of the month or on Friday"),
+        (
+            "0 6 1 jan,jul *",
+            "At 06:00, on the 1st of the month, in January and July",
+        ),
+        ("* * * * *", "Every minute"),
+        ("0 12 22 * *", "At 12:00, on the 22nd of the month"),
+    ];
+    for (expr, text) in cases {
+        assert_eq!(Schedule::parse(expr).unwrap().explain(), text, "{expr}");
+    }
+}
+
+#[test]
+fn display_round_trips() {
+    for expr in ["*/5 * * * *", "0 9 * * mon-fri", "0 0 L * *", "*/10 * * * * *"] {
+        let s: Schedule = expr.parse().unwrap();
+        assert_eq!(s.to_string().parse::<Schedule>().unwrap(), s);
+    }
+}
+
+#[test]
+fn cron_file_parsing() {
+    let text = "\
+# nightly jobs
+TZ=Europe/Amsterdam
+
+*/5 * * * *   ./sync.sh --quiet
+0 3 * * *     pg_dump app > backup.sql
+@hourly       curl -fsS https://example.com/ping
+";
+    let file = CronFile::parse(text).unwrap();
+    assert_eq!(file.timezone.as_deref(), Some("Europe/Amsterdam"));
+    assert_eq!(file.entries.len(), 3);
+    assert_eq!(file.entries[0].command, "./sync.sh --quiet");
+    assert_eq!(file.entries[1].line, 5);
+    assert_eq!(file.entries[2].schedule.as_str(), "0 * * * *");
+}
+
+#[test]
+fn cron_file_reports_every_bad_line() {
+    let errors = CronFile::parse("61 * * * * echo hi\n0 0 * * *\n* * * * * ok\n@nope x\n").unwrap_err();
+    let lines: Vec<usize> = errors.iter().map(|e| e.line).collect();
+    assert_eq!(lines, [1, 2, 4]);
+}
+
+#[test]
+fn scheduler_runs_due_jobs_and_reschedules() {
+    let count = Arc::new(AtomicUsize::new(0));
+    let c = count.clone();
+    let mut s = Scheduler::new(Utc);
+    s.add("tick", "* * * * * *", move || {
+        c.fetch_add(1, Ordering::SeqCst);
+    })
+    .unwrap();
+    let due = s.next_due().unwrap();
+    assert!(s.run_due(due - chrono::Duration::milliseconds(1)).is_empty());
+    assert_eq!(s.run_due(due), vec![Fired::Started("tick".into())]);
+    assert!(s.next_due().unwrap() > due);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn scheduler_skips_overlapping_runs() {
+    let mut s = Scheduler::new(Utc);
+    s.add("slow", "* * * * * *", || {
+        std::thread::sleep(std::time::Duration::from_millis(400))
+    })
+    .unwrap();
+    let first = s.next_due().unwrap();
+    assert_eq!(s.run_due(first), vec![Fired::Started("slow".into())]);
+    let second = s.next_due().unwrap();
+    assert_eq!(s.run_due(second), vec![Fired::SkippedOverlap("slow".into())]);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let third = s.next_due().unwrap();
+    assert_eq!(s.run_due(third), vec![Fired::Started("slow".into())]);
+}
+
+#[test]
+fn scheduler_rejects_bad_expressions() {
+    let mut s = Scheduler::new(Utc);
+    assert!(s.add("bad", "nope", || {}).is_err());
+    assert!(s.is_empty());
+}

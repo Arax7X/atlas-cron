@@ -1,0 +1,28 @@
+name: Bug report
+description: A schedule fires at the wrong time, or something else is off
+labels: [bug]
+body:
+  - type: input
+    id: expr
+    attributes:
+      label: Cron expression
+      placeholder: "30 2 * * *"
+    validations:
+      required: true
+  - type: input
+    id: tz
+    attributes:
+      label: Time zone and start time
+      placeholder: "Europe/Amsterdam, from 2026-03-28 12:00"
+  - type: textarea
+    id: what
+    attributes:
+      label: Expected vs actual
+      description: Paste the output of `atlas-cron next "<expr>" --tz <zone> --from "<time>"` if you can.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and OS
+      placeholder: "atlas-cron 0.1.0, macOS 15"
