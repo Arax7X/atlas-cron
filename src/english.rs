@@ -1,0 +1,446 @@
+//! Plain English to cron: "every weekday at 9am" becomes `0 9 * * mon-fri`.
+
+use crate::schedule::{ParseError, Schedule};
+
+const DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
+
+fn err(message: impl Into<String>) -> ParseError {
+    ParseError {
+        field: "english",
+        message: message.into(),
+    }
+}
+
+fn day_index(word: &str) -> Option<u32> {
+    let w = word.trim_end_matches('s');
+    if w.len() < 3 {
+        return None;
+    }
+    let full = [
+        "sunday",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+    ];
+    DAYS.iter()
+        .zip(full)
+        .position(|(short, long)| {
+            w == *short
+                || long.starts_with(w)
+                || w == "tues" && *short == "tue"
+                || w == "thur" && *short == "thu"
+        })
+        .map(|i| i as u32)
+}
+
+fn month_index(word: &str) -> Option<u32> {
+    if word.len() < 3 {
+        return None;
+    }
+    let full = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    MONTHS
+        .iter()
+        .zip(full)
+        .position(|(short, long)| word == *short || long.starts_with(word))
+        .map(|i| i as u32 + 1)
+}
+
+fn ordinal(word: &str) -> Option<u32> {
+    let words = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+    ];
+    if let Some(i) = words.iter().position(|w| *w == word) {
+        return Some(i as u32 + 1);
+    }
+    let digits = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let suffix = &word[digits.len()..];
+    if !digits.is_empty() && ["", "st", "nd", "rd", "th"].contains(&suffix) {
+        return digits.parse().ok().filter(|d| (1..=31).contains(d));
+    }
+    None
+}
+
+/// Parses "9", "9am", "9:30", "9:30pm", "17:00", "noon", "midnight".
+/// `next` lets "9 am" (two words) work too; the bool says whether it was used.
+fn time(word: &str, next: Option<&str>) -> Option<((u32, u32), bool)> {
+    match word {
+        "noon" | "midday" => return Some(((12, 0), false)),
+        "midnight" => return Some(((0, 0), false)),
+        _ => {}
+    }
+    let (body, mut meridiem, used_next) = if let Some(b) = word.strip_suffix("am") {
+        (b, Some(false), false)
+    } else if let Some(b) = word.strip_suffix("pm") {
+        (b, Some(true), false)
+    } else if matches!(next, Some("am") | Some("pm")) {
+        (word, Some(next == Some("pm")), true)
+    } else {
+        (word, None, false)
+    };
+    let (h, m) = match body.split_once(':') {
+        Some((h, m)) => (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?),
+        None => (body.parse::<u32>().ok()?, 0),
+    };
+    if m > 59 {
+        return None;
+    }
+    let h = match meridiem.take() {
+        Some(pm) => {
+            if !(1..=12).contains(&h) {
+                return None;
+            }
+            (h % 12) + if pm { 12 } else { 0 }
+        }
+        None if body.contains(':') && h <= 23 => h,
+        None => return None, // a bare number isn't a time ("every 5 minutes")
+    };
+    Some(((h, m), used_next))
+}
+
+fn unit(word: &str) -> Option<&'static str> {
+    match word.trim_end_matches('s') {
+        "second" | "sec" => Some("second"),
+        "minute" | "min" => Some("minute"),
+        "hour" | "hr" => Some("hour"),
+        "day" => Some("day"),
+        _ => None,
+    }
+}
+
+fn list(values: &[u32]) -> String {
+    values.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
+}
+
+fn dow_field(days: &[u32]) -> String {
+    let mut d = days.to_vec();
+    d.sort_unstable();
+    d.dedup();
+    if d == [1, 2, 3, 4, 5] {
+        return "mon-fri".into();
+    }
+    if d.len() >= 3 && d.windows(2).all(|w| w[1] == w[0] + 1) {
+        return format!("{}-{}", DAYS[d[0] as usize], DAYS[d[d.len() - 1] as usize]);
+    }
+    d.iter().map(|i| DAYS[*i as usize]).collect::<Vec<_>>().join(",")
+}
+
+#[derive(Default)]
+struct Spec {
+    second: Option<String>,
+    minute: Option<String>,
+    hour: Option<String>,
+    hour_step: Option<u32>,
+    hour_range: Option<(u32, u32)>,
+    dom: Option<String>,
+    month: Option<String>,
+    dow: Vec<u32>,
+    times: Vec<(u32, u32)>,
+    any_day: bool,
+    weekly: bool,
+    monthly: bool,
+    yearly: bool,
+}
+
+impl Schedule {
+    /// Builds a schedule from plain English.
+    ///
+    /// Understands phrases such as "every 15 minutes", "every weekday at 9am",
+    /// "at 9:30 and 17:30 on mondays and fridays", "every 2 hours between 9am and 5pm",
+    /// "on the 1st and 15th at noon", "on the last day of the month at 18:00",
+    /// "every year on march 3rd", "hourly", "daily", "weekly" and "monthly".
+    ///
+    /// ```
+    /// use atlas_cron::Schedule;
+    /// let s = Schedule::from_english("every weekday at 9am").unwrap();
+    /// assert_eq!(s.as_str(), "0 9 * * mon-fri");
+    /// ```
+    pub fn from_english(text: &str) -> Result<Schedule, ParseError> {
+        let cleaned: String = text
+            .to_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == ':' || c == '-' {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect();
+        let words: Vec<&str> = cleaned
+            .split_whitespace()
+            .filter(|w| {
+                !matches!(
+                    *w,
+                    "run" | "runs" | "it" | "of" | "the" | "a" | "o" | "clock" | "oclock" | "s"
+                )
+            })
+            .collect();
+        if words.is_empty() {
+            return Err(err(
+                "describe when it should run, for example \"every weekday at 9am\"",
+            ));
+        }
+
+        let mut s = Spec::default();
+        let mut i = 0;
+        while i < words.len() {
+            let w = words[i];
+            let next = words.get(i + 1).copied();
+
+            // Times: "9am", "9:30", "noon", "5 pm"
+            if let Some((t, used)) = time(w, next) {
+                s.times.push(t);
+                i += 1 + used as usize;
+                continue;
+            }
+
+            match w {
+                "at" | "and" | "on" | "in" | "every" | "each" | "day" | "days" | "month" | "monthly"
+                | "daily" | "nightly" | "night" | "hourly" | "weekly" | "week" | "yearly" | "annually"
+                | "year" | "minutely"
+                    if handled_keyword(w, &words, &mut i, &mut s)? => {}
+                "between" | "from" => {
+                    let (a, used_a) = words
+                        .get(i + 1)
+                        .and_then(|x| time(x, words.get(i + 2).copied()))
+                        .ok_or_else(|| err(format!("`{w}` needs two times, like \"between 9am and 5pm\"")))?;
+                    let j = i + 2 + used_a as usize;
+                    if !matches!(
+                        words.get(j).copied(),
+                        Some("and") | Some("to") | Some("until") | Some("till")
+                    ) {
+                        return Err(err(format!(
+                            "`{w}` needs two times, like \"between 9am and 5pm\""
+                        )));
+                    }
+                    let (b, used_b) = words
+                        .get(j + 1)
+                        .and_then(|x| time(x, words.get(j + 2).copied()))
+                        .ok_or_else(|| err("missing the end time, like \"between 9am and 5pm\""))?;
+                    // The window ends before the end hour unless it ends on a minute past it.
+                    let end = if b.1 == 0 {
+                        b.0.checked_sub(1).unwrap_or(23)
+                    } else {
+                        b.0
+                    };
+                    if end < a.0 {
+                        return Err(err("the window has to end later the same day"));
+                    }
+                    s.hour_range = Some((a.0, end));
+                    i = j + 2 + used_b as usize;
+                }
+                "weekday" | "weekdays" | "workday" | "workdays" => {
+                    s.dow.extend([1, 2, 3, 4, 5]);
+                    i += 1;
+                }
+                "weekend" | "weekends" => {
+                    s.dow.extend([0, 6]);
+                    i += 1;
+                }
+                "last" => {
+                    if matches!(next, Some("day")) {
+                        s.dom = Some("L".into());
+                        i += 2;
+                    } else {
+                        return Err(err("only \"last day of the month\" is supported for `last`"));
+                    }
+                }
+                _ => {
+                    if let Some(d) = day_index(w) {
+                        s.dow.push(d);
+                        i += 1;
+                    } else if let Some(m) = month_index(w) {
+                        let day = next.and_then(ordinal);
+                        s.month = Some(merge(s.month.take(), m));
+                        if let Some(d) = day {
+                            s.dom = Some(merge(s.dom.take(), d));
+                            i += 2;
+                        } else {
+                            i += 1;
+                        }
+                    } else if let Some(d) = ordinal(w) {
+                        s.dom = Some(merge(s.dom.take(), d));
+                        i += 1;
+                    } else {
+                        return Err(err(format!("didn't understand `{w}`")));
+                    }
+                }
+            }
+        }
+
+        build(s)
+    }
+}
+
+fn merge(existing: Option<String>, v: u32) -> String {
+    match existing {
+        Some(e) => format!("{e},{v}"),
+        None => v.to_string(),
+    }
+}
+
+/// Handles "every …", "hourly", "daily" and friends. Returns false for a plain filler word.
+fn handled_keyword(w: &str, words: &[&str], i: &mut usize, s: &mut Spec) -> Result<bool, ParseError> {
+    let next = words.get(*i + 1).copied();
+    match w {
+        "at" | "and" | "on" | "in" => *i += 1,
+        "every" | "each" => {
+            // "every 15 minutes", "every 2 hours", "every minute", "every day", "every monday"
+            if let Some(n) = next.and_then(|x| x.parse::<u32>().ok()) {
+                let u = words.get(*i + 2).and_then(|x| unit(x)).ok_or_else(|| {
+                    err(format!(
+                        "\"every {n}\" needs a unit: seconds, minutes, hours or days"
+                    ))
+                })?;
+                if n == 0 {
+                    return Err(err("the interval can't be 0"));
+                }
+                match u {
+                    "second" if n < 60 => s.second = Some(format!("*/{n}")),
+                    "minute" if n < 60 => s.minute = Some(format!("*/{n}")),
+                    "hour" if n < 24 => s.hour_step = Some(n),
+                    "day" if n < 32 => s.dom = Some(format!("*/{n}")),
+                    _ => {
+                        return Err(err(format!(
+                            "every {n} {u}s doesn't fit cron; use a smaller interval"
+                        )))
+                    }
+                }
+                *i += 3;
+            } else {
+                match next.and_then(unit) {
+                    Some("second") => s.second = Some("*".into()),
+                    Some("minute") => s.minute = Some("*".into()),
+                    Some("hour") => s.hour_step = Some(1),
+                    Some("day") => s.any_day = true,
+                    _ => {
+                        // "every monday", "every weekday", "every month", "every week"
+                        *i += 1;
+                        return Ok(true);
+                    }
+                }
+                *i += 2;
+            }
+        }
+        "minutely" => {
+            s.minute = Some("*".into());
+            *i += 1;
+        }
+        "hourly" => {
+            s.hour_step = Some(1);
+            *i += 1;
+        }
+        "day" | "days" | "daily" | "nightly" | "night" => {
+            s.any_day = true;
+            *i += 1;
+        }
+        // Defaults for these are filled in at the end, so "every year on march 3rd" works.
+        "week" | "weekly" => {
+            s.weekly = true;
+            *i += 1;
+        }
+        "month" | "monthly" => {
+            s.monthly = true;
+            *i += 1;
+        }
+        "year" | "yearly" | "annually" => {
+            s.yearly = true;
+            *i += 1;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn build(mut s: Spec) -> Result<Schedule, ParseError> {
+    if s.yearly {
+        s.month.get_or_insert_with(|| "1".into());
+        s.dom.get_or_insert_with(|| "1".into());
+    }
+    if s.monthly && s.dom.is_none() && s.dow.is_empty() {
+        s.dom = Some("1".into());
+    }
+    if s.weekly && s.dow.is_empty() {
+        s.dow.push(0);
+    }
+    let has_day = s.dom.is_some() || s.month.is_some() || !s.dow.is_empty() || s.any_day || s.monthly;
+    let has_interval = s.second.is_some() || s.minute.is_some() || s.hour_step.is_some();
+    if !has_day && !has_interval && s.times.is_empty() && s.hour_range.is_none() {
+        return Err(err(
+            "couldn't find a time or an interval, try \"every day at 9am\"",
+        ));
+    }
+
+    // Clock times: they must share one minute, since cron can't pair hours with minutes.
+    if !s.times.is_empty() {
+        if s.hour_step.is_some() || s.minute.as_deref().is_some_and(|m| m.starts_with("*/")) {
+            if s.times.len() == 1 && s.hour_range.is_none() {
+                // "every 15 minutes at 9am" → every 15 minutes during the 9 o'clock hour
+                s.hour = Some(s.times[0].0.to_string());
+            } else {
+                return Err(err("mix either clock times or an interval, not both"));
+            }
+        } else {
+            let minutes: Vec<u32> = s.times.iter().map(|t| t.1).collect();
+            if minutes.iter().any(|m| *m != minutes[0]) {
+                return Err(err(
+                    "cron can't run at times with different minutes (like 9:00 and 17:30) in one schedule; use two schedules",
+                ));
+            }
+            let mut hours: Vec<u32> = s.times.iter().map(|t| t.0).collect();
+            hours.sort_unstable();
+            hours.dedup();
+            s.minute = Some(minutes[0].to_string());
+            s.hour = Some(list(&hours));
+        }
+    }
+
+    let hour = match (s.hour.take(), s.hour_range, s.hour_step) {
+        (Some(h), _, _) => h,
+        (None, Some((a, b)), Some(n)) if n > 1 => format!("{a}-{b}/{n}"),
+        (None, Some((a, b)), _) => format!("{a}-{b}"),
+        (None, None, Some(n)) if n > 1 => format!("*/{n}"),
+        (None, None, Some(_)) => "*".into(),
+        // A day with no time defaults to midnight; a window or interval to every hour.
+        (None, None, None) if s.minute.is_none() && s.second.is_none() => "0".into(),
+        (None, None, None) => "*".into(),
+    };
+    let minute = s.minute.unwrap_or_else(|| {
+        if s.second.is_some() {
+            "*".into()
+        } else {
+            "0".into()
+        }
+    });
+    let dow = if s.dow.is_empty() {
+        "*".into()
+    } else {
+        dow_field(&s.dow)
+    };
+    let expr = format!(
+        "{}{minute} {hour} {} {} {dow}",
+        s.second.map(|x| format!("{x} ")).unwrap_or_default(),
+        s.dom.unwrap_or_else(|| "*".into()),
+        s.month.unwrap_or_else(|| "*".into()),
+    );
+    Schedule::parse(&expr)
+}

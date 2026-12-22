@@ -8,6 +8,12 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ```console
+$ atlas-cron from "every 15 minutes on weekdays between 9am and 5pm"
+*/15 9-16 * * mon-fri
+Every 15 minutes, between 09:00 and 16:59, Monday through Friday  (local)
+  Tue 2026-12-22 09:00:00 +01:00  in 5h 25m
+  …
+
 $ atlas-cron explain "*/15 9-17 * * mon-fri"
 Every 15 minutes, between 09:00 and 17:59, Monday through Friday
 
@@ -23,6 +29,7 @@ At 02:30  (Europe/Amsterdam)
 Cron is everywhere, and so are the bugs around it: backups that silently skip the night the clocks change, jobs that run twice in autumn, and expressions nobody can read six months later. atlas-cron makes those cases explicit and tested.
 
 - **Daylight-saving safe.** A time skipped by spring-forward runs right after the jump. A time repeated in autumn runs once. Covered by tests for Europe and the US.
+- **Write it in English.** `from` turns "every weekday at 9am" into `0 9 * * mon-fri`, and it says plainly when something can't be expressed in cron (such as 9:00 *and* 17:30 in one schedule) instead of guessing.
 - **Readable.** `explain` turns any expression into plain English, which is useful in code review and in dashboards.
 - **Complete syntax.** Five or six fields (seconds), ranges, lists, steps, `mon-fri` and `jan` names, wrap-around ranges like `fri-mon`, `L` for the last day of the month, `7` as Sunday, and `@daily`-style macros.
 - **Classic semantics.** When both day-of-month and day-of-week are set, either can match, just like Vixie cron.
@@ -41,6 +48,7 @@ Or download a prebuilt binary for Linux, macOS or Windows from [Releases](https:
 
 | Command | What it does |
 | --- | --- |
+| `atlas-cron from <ENGLISH> [-n 3] [--tz ZONE] [--json]` | Writes the cron expression for a plain-English schedule, explains it and shows the next runs |
 | `atlas-cron explain <EXPR>` | Describes the schedule in plain English |
 | `atlas-cron next <EXPR> [-n 5] [--tz ZONE] [--from TIME] [--json]` | Lists upcoming run times |
 | `atlas-cron check <FILE>` | Validates a crontab-style file and shows each job's next run |
@@ -97,6 +105,24 @@ scheduler.run();
 ```
 
 `next_after` works with any `chrono` time zone: `Utc`, `Local`, `FixedOffset` or `chrono_tz::Tz`. For your own loop or for tests, `Scheduler::run_due(now)` runs whatever is due at a given instant. Try `cargo run --example heartbeat`.
+
+## Plain-English schedules
+
+| You write | You get |
+| --- | --- |
+| every 15 minutes | `*/15 * * * *` |
+| every weekday at 9am | `0 9 * * mon-fri` |
+| at 9am and 5pm | `0 9,17 * * *` |
+| every monday and friday at 8 am | `0 8 * * mon,fri` |
+| weekends at 10am | `0 10 * * sun,sat` |
+| every 2 hours between 9am and 5pm | `0 9-16/2 * * *` |
+| every 15 minutes on weekdays between 9am and 5pm | `*/15 9-16 * * mon-fri` |
+| on the 1st and 15th at noon | `0 12 1,15 * *` |
+| on the last day of the month at 18:00 | `0 18 L * *` |
+| every year on march 3rd | `0 0 3 3 *` |
+| every 10 seconds | `*/10 * * * * *` |
+
+"Between 9am and 5pm" means up to 16:59, so nothing fires at 17:00 sharp. In Rust, use `Schedule::from_english("every weekday at 9am")`.
 
 ## Expression reference
 
