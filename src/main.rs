@@ -9,12 +9,15 @@ atlas-cron — cron expressions, next runs and a tiny job runner
 
 USAGE
   atlas-cron explain <EXPR>
+  atlas-cron from <ENGLISH> [-n COUNT] [--tz ZONE] [--json]
   atlas-cron next <EXPR> [-n COUNT] [--tz ZONE] [--from TIME] [--json]
   atlas-cron check <FILE> [--tz ZONE]
   atlas-cron run <FILE> [--tz ZONE] [--dry-run]
 
 EXAMPLES
   atlas-cron explain \"*/15 9-17 * * mon-fri\"
+  atlas-cron from \"every weekday at 9am\"
+  atlas-cron from \"every 2 hours between 9am and 5pm on weekdays\" --tz Europe/Amsterdam
   atlas-cron next \"0 9 * * mon\" -n 3 --tz Europe/Amsterdam
   atlas-cron next @daily --from \"2026-03-29 00:30\" --tz Europe/Amsterdam
   atlas-cron check jobs.cron
@@ -37,6 +40,7 @@ EXIT CODES
   0 success   1 a job or file failed   2 bad arguments or expression
 ";
 
+#[derive(Clone)]
 struct Args {
     positional: Vec<String>,
     tz: Option<String>,
@@ -278,6 +282,44 @@ fn real_main() -> Result<(), (u8, String)> {
             let s = schedule_arg(&args).map_err(usage)?;
             println!("{}", s.explain());
             Ok(())
+        }
+        Some("from") => {
+            let text = args.positional[1..].join(" ");
+            if text.trim().is_empty() {
+                return Err(usage(
+                    "describe the schedule, for example: atlas-cron from \"every weekday at 9am\"".into(),
+                ));
+            }
+            let s = Schedule::from_english(&text).map_err(|e| usage(e.message))?;
+            if args.json {
+                return match &args.tz {
+                    Some(name) => print_next(&s, &args, parse_tz(name).map_err(usage)?, name),
+                    None => print_next(&s, &args, Local, "local"),
+                }
+                .map_err(usage);
+            }
+            println!("{s}");
+            match &args.tz {
+                Some(name) => print_next(
+                    &s,
+                    &Args {
+                        count: args.count.min(3),
+                        ..args.clone()
+                    },
+                    parse_tz(name).map_err(usage)?,
+                    name,
+                ),
+                None => print_next(
+                    &s,
+                    &Args {
+                        count: args.count.min(3),
+                        ..args.clone()
+                    },
+                    Local,
+                    "local",
+                ),
+            }
+            .map_err(usage)
         }
         Some("next") => {
             let s = schedule_arg(&args).map_err(usage)?;

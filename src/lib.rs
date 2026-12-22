@@ -1,7 +1,7 @@
 //! # atlas-cron
 //!
-//! Cron expressions done properly: parsing, next-run times that respect time
-//! zones and daylight saving, plain-English explanations, crontab-style files,
+//! Cron expressions done properly: parsing (or writing them in plain English),
+//! next-run times that respect time zones and daylight saving, plain-English explanations, crontab-style files,
 //! and a small thread-based job runner.
 //!
 //! ```
@@ -19,6 +19,7 @@
 #![warn(missing_debug_implementations)]
 
 pub mod cronfile;
+mod english;
 mod explain;
 pub mod schedule;
 pub mod scheduler;

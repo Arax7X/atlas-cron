@@ -111,7 +111,14 @@ impl Schedule {
             None
         };
 
-        let dow = (!self.dow.any).then(|| join_values(&self.dow.values(), |d| DAYS[d as usize].to_string()));
+        let dow = (!self.dow.any).then(|| {
+            let days = self.dow.values();
+            if days == [0, 6] {
+                "Saturday and Sunday".to_string()
+            } else {
+                join_values(&days, |d| DAYS[d as usize].to_string())
+            }
+        });
 
         match (dom, dow) {
             (Some(d), Some(w)) => parts.push(format!("{d} or on {w}")),
@@ -172,7 +179,15 @@ impl Schedule {
         } else if let Some(n) = every(&min.raw) {
             plural(n, "minute")
         } else if let Some(m) = single(min) {
-            if hour.any && m == 0 {
+            let hour_window = {
+                let h = hour.values();
+                h.len() > 1 && h.windows(2).all(|w| w[1] == w[0] + 1) && every(&hour.raw).is_none()
+            };
+            if (hour.any || hour_window) && m == 0 {
+                "at the start of every hour".to_string()
+            } else if hour_window {
+                format!("at {m} minutes past every hour")
+            } else if hour.any && m == 0 {
                 "at the start of every hour".to_string()
             } else if hour.any {
                 format!("at {m} minutes past every hour")

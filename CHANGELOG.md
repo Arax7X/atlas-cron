@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- Plain-English schedules: `Schedule::from_english` and the `atlas-cron from` command turn phrases like "every weekday at 9am" or "every 2 hours between 9am and 5pm" into cron expressions, with clear errors for schedules cron can't express.
+
+### Changed
+- Explanations read more naturally: "At the start of every hour, between 09:00 and 17:59", and weekends as "Saturday and Sunday".
+
 ## [0.1.0] - 2026-12-18
 
 ### Added
@@ -15,5 +23,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `atlas-cron` CLI with `explain`, `next` (including `--json`), `check` and `run`.
 - CI on Linux, macOS and Windows, plus release builds for four targets.
 
-[Unreleased]: https://github.com/Arax7X/atlas-cron/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Arax7X/atlas-cron/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Arax7X/atlas-cron/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Arax7X/atlas-cron/releases/tag/v0.1.0

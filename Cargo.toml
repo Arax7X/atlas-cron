@@ -1,8 +1,8 @@
 [package]
 name = "atlas-cron"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Cron expressions, next-run times across time zones and DST, plain-English explanations, and a small job runner."
+description = "Cron expressions done properly: write them in plain English, get next runs across time zones and DST, plain-English explanations, and a small job runner."
 license = "MIT"
 repository = "https://github.com/Arax7X/atlas-cron"
 readme = "README.md"

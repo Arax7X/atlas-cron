@@ -362,3 +362,72 @@ fn scheduler_rejects_bad_expressions() {
     assert!(s.add("bad", "nope", || {}).is_err());
     assert!(s.is_empty());
 }
+
+#[test]
+fn english_to_cron() {
+    let cases = [
+        ("every minute", "* * * * *"),
+        ("every 15 minutes", "*/15 * * * *"),
+        ("every 10 seconds", "*/10 * * * * *"),
+        ("hourly", "0 * * * *"),
+        ("daily", "0 0 * * *"),
+        ("at midnight", "0 0 * * *"),
+        ("every day at 9:30pm", "30 21 * * *"),
+        ("Every weekday at 9am.", "0 9 * * mon-fri"),
+        ("at 9am and 5pm", "0 9,17 * * *"),
+        ("every monday and friday at 8 am", "0 8 * * mon,fri"),
+        ("weekends at 10am", "0 10 * * sun,sat"),
+        ("every sunday at 5:30pm", "30 17 * * sun"),
+        ("weekly on friday at 4pm", "0 16 * * fri"),
+        ("every 2 hours between 9am and 5pm", "0 9-16/2 * * *"),
+        (
+            "every 15 minutes on weekdays between 9am and 5pm",
+            "*/15 9-16 * * mon-fri",
+        ),
+        ("every hour between 9am and 5:30pm", "0 9-17 * * *"),
+        ("on the 1st and 15th at noon", "0 12 1,15 * *"),
+        ("on the last day of the month at 18:00", "0 18 L * *"),
+        ("every month", "0 0 1 * *"),
+        ("every month on the 15th at 9am", "0 9 15 * *"),
+        ("every year on march 3rd", "0 0 3 3 *"),
+        ("annually", "0 0 1 1 *"),
+        ("in january and july on the first at 6am", "0 6 1 1,7 *"),
+        ("every 3 days", "0 0 */3 * *"),
+        ("run every tuesday at 07:15", "15 7 * * tue"),
+    ];
+    for (text, expected) in cases {
+        let s = Schedule::from_english(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        assert_eq!(s.as_str(), expected, "{text}");
+        // Round trip: the expression parses to the same schedule and can be explained.
+        assert_eq!(Schedule::parse(expected).unwrap(), s);
+        assert!(!s.explain().is_empty());
+    }
+}
+
+#[test]
+fn english_errors_explain_the_problem() {
+    let cases = [
+        ("", "describe when"),
+        ("sometime soon", "didn't understand `sometime`"),
+        ("at 9:00 and 17:30", "different minutes"),
+        ("every 90 minutes", "doesn't fit cron"),
+        ("every 0 minutes", "can't be 0"),
+        ("between 5pm and 9am", "end later the same day"),
+        ("every 5", "needs a unit"),
+        ("at 13pm", "didn't understand"),
+    ];
+    for (text, needle) in cases {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains(needle), "{text}: {}", e.message);
+    }
+}
+
+#[test]
+fn english_schedule_fires_when_expected() {
+    // Friday 2026-12-18 18:00 UTC: the next weekday 9am is Monday.
+    let s = Schedule::from_english("every weekday at 9am").unwrap();
+    assert_eq!(
+        next_n(s.as_str(), utc(2026, 12, 18, 18, 0, 0), 2),
+        ["2026-12-21 09:00:00", "2026-12-22 09:00:00"]
+    );
+}
