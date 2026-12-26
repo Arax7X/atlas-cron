@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.1
 
 - `MAILTO=`, `PATH=` and other `NAME=value` lines are accepted and passed to jobs
 - `-n` must be between 1 and 1000 instead of hanging or printing "never runs"

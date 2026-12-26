@@ -1,6 +1,6 @@
 [package]
 name = "atlas-cron"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Cron expressions done properly: write them in plain English, get next runs across time zones and DST, plain-English explanations, and a small job runner."
 license = "MIT"
