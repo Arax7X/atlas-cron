@@ -431,3 +431,13 @@ fn english_schedule_fires_when_expected() {
         ["2026-12-21 09:00:00", "2026-12-22 09:00:00"]
     );
 }
+
+#[test]
+fn environment_lines_are_not_jobs() {
+    let text = "MAILTO=a@b.example\nPATH = \"/usr/bin:/bin\"\nTZ=UTC\n* * * * * FOO=1 echo hi\n";
+    let file = CronFile::parse(text).unwrap();
+    assert_eq!(file.timezone.as_deref(), Some("UTC"));
+    assert_eq!(file.env[1], ("PATH".into(), "/usr/bin:/bin".into()));
+    assert_eq!(file.env.len(), 2);
+    assert_eq!(file.entries[0].command, "FOO=1 echo hi");
+}

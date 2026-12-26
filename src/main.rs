@@ -66,7 +66,11 @@ fn parse_args() -> Result<Args, String> {
             "--from" => args.from = Some(it.next().ok_or("--from needs a value")?),
             "-n" | "--count" => {
                 let v = it.next().ok_or("-n needs a value")?;
-                args.count = v.parse().map_err(|_| format!("-n expects a number, got `{v}`"))?;
+                args.count = v
+                    .parse()
+                    .ok()
+                    .filter(|n| (1..=1000).contains(n))
+                    .ok_or_else(|| format!("-n expects a number from 1 to 1000, got `{v}`"))?;
             }
             "--json" => args.json = true,
             "--dry-run" => args.dry_run = true,
@@ -205,6 +209,7 @@ where
 {
     let mut scheduler = Scheduler::new(tz.clone());
     for entry in file.entries {
+        let env = file.env.clone();
         let tz = tz.clone();
         let label = entry.label();
         let command = entry.command.clone();
@@ -217,7 +222,7 @@ where
                 }
                 println!("[{}] start  {}", stamp(&tz), label);
                 let started = Instant::now();
-                match shell(&command).status() {
+                match shell(&command).envs(env.clone()).status() {
                     Ok(status) => println!(
                         "[{}] {} {} ({:.1}s)",
                         stamp(&tz),

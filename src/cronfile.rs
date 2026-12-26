@@ -9,7 +9,8 @@
 //! @hourly            curl -fsS https://example.com/ping
 //! ```
 //!
-//! A `TZ=` line sets the time zone for the whole file. Each job line is five
+//! A `TZ=` line sets the time zone for the whole file. Other `NAME=value` lines,
+//! such as `PATH=` or `SHELL=`, are passed to the jobs as environment variables. Each job line is five
 //! cron fields (or one `@macro`) followed by the command.
 
 use crate::schedule::{ParseError, Schedule};
@@ -39,6 +40,26 @@ impl Entry {
 pub struct CronFile {
     pub timezone: Option<String>,
     pub entries: Vec<Entry>,
+    /// `NAME=value` lines, in file order.
+    pub env: Vec<(String, String)>,
+}
+
+/// Splits a `NAME=value` line. Job lines never match: they start with a
+/// digit, `*` or `@`.
+fn assignment(line: &str) -> Option<(String, String)> {
+    let (name, value) = line.split_once('=')?;
+    let name = name.trim_end();
+    let first = name.chars().next()?;
+    if !(first.is_ascii_alphabetic() || first == '_')
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let value = value.trim();
+    let unquoted = ['"', '\'']
+        .iter()
+        .find_map(|&q| value.strip_prefix(q)?.strip_suffix(q));
+    Some((name.to_string(), unquoted.unwrap_or(value).to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,11 +88,12 @@ impl CronFile {
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
-            if let Some(tz) = trimmed
-                .strip_prefix("TZ=")
-                .or_else(|| trimmed.strip_prefix("CRON_TZ="))
-            {
-                file.timezone = Some(tz.trim().to_string());
+            if let Some((name, value)) = assignment(trimmed) {
+                if name == "TZ" || name == "CRON_TZ" {
+                    file.timezone = Some(value);
+                } else {
+                    file.env.push((name, value));
+                }
                 continue;
             }
 
