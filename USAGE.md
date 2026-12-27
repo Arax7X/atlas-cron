@@ -163,3 +163,10 @@ CI runs on Linux, macOS and Windows. Publishing a release on GitHub builds binar
 ```sh
 atlas-cron agenda jobs.cron --hours 48 --json
 ```
+
+## Narrowing the agenda
+
+```sh
+atlas-cron agenda jobs.cron --job backup
+atlas-cron agenda jobs.cron --clashes
+```
