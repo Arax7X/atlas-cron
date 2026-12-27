@@ -68,3 +68,32 @@ fn agenda_json_escapes_job_names() {
     assert!(out.contains(r#""at":"2026-01-05T09:00:00+00:00""#), "{out}");
     assert!(out.contains(r#"echo \"hi\""#), "{out}");
 }
+
+fn jobs(name: &str) -> std::path::PathBuf {
+    let file = std::env::temp_dir().join(format!("{name}-{}.cron", std::process::id()));
+    std::fs::write(
+        &file,
+        "0 9 * * * echo backup\n0 9 * * * echo report\n30 9 * * * echo mail\n",
+    )
+    .unwrap();
+    file
+}
+
+#[test]
+fn agenda_can_show_one_job() {
+    let file = jobs("agenda-job");
+    let (code, out) = run(&[
+        "agenda",
+        file.to_str().unwrap(),
+        "--from",
+        "2026-01-05 08:00",
+        "--hours",
+        "2",
+        "--tz",
+        "UTC",
+        "--job",
+        "REPORT",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("report") && !out.contains("backup"), "{out}");
+}

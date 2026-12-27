@@ -38,6 +38,7 @@ OPTIONS
   --json       Machine-readable output
   --dry-run    Print what would run instead of running it
   --hours N    How far ahead the agenda looks (default: 24)
+  --job TEXT   Only agenda jobs whose name or command contains TEXT
 
 EXIT CODES
   0 success   1 a job or file failed   2 bad arguments or expression
@@ -52,6 +53,7 @@ struct Args {
     json: bool,
     dry_run: bool,
     hours: u32,
+    job: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -63,6 +65,7 @@ fn parse_args() -> Result<Args, String> {
         json: false,
         dry_run: false,
         hours: 24,
+        job: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -86,6 +89,7 @@ fn parse_args() -> Result<Args, String> {
                     .ok_or_else(|| format!("--hours expects a number from 1 to 744, got `{v}`"))?;
             }
             "--json" => args.json = true,
+            "--job" => args.job = Some(it.next().ok_or("--job needs a value")?),
             "--dry-run" => args.dry_run = true,
             "-h" | "--help" => args.positional.insert(0, "help".into()),
             "-V" | "--version" => args.positional.insert(0, "version".into()),
@@ -294,6 +298,10 @@ where
     let mut runs = Vec::new();
     let mut cut = Vec::new();
     for entry in &file.entries {
+        let wanted = args.job.as_deref().map(str::to_lowercase);
+        if wanted.is_some_and(|w| !entry.label().to_lowercase().contains(&w)) {
+            continue;
+        }
         let due = entry.schedule.upcoming(&from).take_while(|t| *t <= end);
         for (i, at) in due.take(PER_JOB + 1).enumerate() {
             if i == PER_JOB {
