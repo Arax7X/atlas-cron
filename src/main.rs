@@ -14,6 +14,7 @@ USAGE
   atlas-cron matches <EXPR> <TIME> [--tz ZONE]
   atlas-cron check <FILE> [--tz ZONE]
   atlas-cron run <FILE> [--tz ZONE] [--dry-run]
+  atlas-cron agenda <FILE> [--hours N] [--from TIME] [--tz ZONE]
 
 EXAMPLES
   atlas-cron explain \"*/15 9-17 * * mon-fri\"
@@ -36,6 +37,7 @@ OPTIONS
   -n COUNT     How many runs to list (default: 5)
   --json       Machine-readable output
   --dry-run    Print what would run instead of running it
+  --hours N    How far ahead the agenda looks (default: 24)
 
 EXIT CODES
   0 success   1 a job or file failed   2 bad arguments or expression
@@ -49,6 +51,7 @@ struct Args {
     count: usize,
     json: bool,
     dry_run: bool,
+    hours: u32,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -59,6 +62,7 @@ fn parse_args() -> Result<Args, String> {
         count: 5,
         json: false,
         dry_run: false,
+        hours: 24,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -72,6 +76,14 @@ fn parse_args() -> Result<Args, String> {
                     .ok()
                     .filter(|n| (1..=1000).contains(n))
                     .ok_or_else(|| format!("-n expects a number from 1 to 1000, got `{v}`"))?;
+            }
+            "--hours" => {
+                let v = it.next().ok_or("--hours needs a value")?;
+                args.hours = v
+                    .parse()
+                    .ok()
+                    .filter(|n| (1..=744).contains(n))
+                    .ok_or_else(|| format!("--hours expects a number from 1 to 744, got `{v}`"))?;
             }
             "--json" => args.json = true,
             "--dry-run" => args.dry_run = true,
@@ -272,6 +284,36 @@ where
     }
 }
 
+fn agenda<T: TimeZone>(file: &CronFile, args: &Args, tz: T) -> Result<(), String>
+where
+    T::Offset: std::fmt::Display,
+{
+    const PER_JOB: usize = 2000;
+    let from = parse_from(args.from.as_deref(), &tz)?;
+    let end = from.clone() + chrono::Duration::hours(args.hours.into());
+    let mut runs = Vec::new();
+    let mut cut = Vec::new();
+    for entry in &file.entries {
+        let due = entry.schedule.upcoming(&from).take_while(|t| *t <= end);
+        for (i, at) in due.take(PER_JOB + 1).enumerate() {
+            if i == PER_JOB {
+                cut.push(entry.label());
+                break;
+            }
+            runs.push((at, entry.label()));
+        }
+    }
+    runs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    for (at, label) in &runs {
+        println!("{}  {label}", at.format("%a %Y-%m-%d %H:%M:%S %:z"));
+    }
+    println!("{} run(s) in the next {} hour(s)", runs.len(), args.hours);
+    for label in cut {
+        println!("only the first {PER_JOB} runs of {label} are listed");
+    }
+    Ok(())
+}
+
 fn real_main() -> Result<(), (u8, String)> {
     let args = parse_args().map_err(|e| (2, e))?;
     let usage = |e: String| (2u8, e);
@@ -388,6 +430,14 @@ fn real_main() -> Result<(), (u8, String)> {
                 );
             }
             Ok(())
+        }
+        Some("agenda") => {
+            let (_, file) = load_file(&args)?;
+            match args.tz.clone().or(file.timezone.clone()) {
+                Some(z) => agenda(&file, &args, parse_tz(&z).map_err(usage)?),
+                None => agenda(&file, &args, Local),
+            }
+            .map_err(usage)
         }
         Some("run") => {
             let (_, file) = load_file(&args)?;

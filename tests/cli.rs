@@ -17,3 +17,20 @@ fn matches_answers_with_the_exit_code() {
     assert_eq!(at("2026-01-05 09:00"), 0);
     assert_eq!(at("2026-01-05 10:00"), 1);
 }
+
+#[test]
+fn agenda_lists_runs_in_time_order() {
+    let file = std::env::temp_dir().join(format!("agenda-{}.cron", std::process::id()));
+    std::fs::write(&file, "30 9 * * * echo later\n0 9 * * * echo sooner\n").unwrap();
+    let (code, out) = run(&[
+        "agenda",
+        file.to_str().unwrap(),
+        "--tz",
+        "UTC",
+        "--from",
+        "2026-01-05 00:00",
+    ]);
+    assert_eq!(code, 0);
+    assert!(out.contains("2 run(s)"), "{out}");
+    assert!(out.find("sooner").unwrap() < out.find("later").unwrap());
+}
