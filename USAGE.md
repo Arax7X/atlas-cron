@@ -153,3 +153,7 @@ CI runs on Linux, macOS and Windows. Publishing a release on GitHub builds binar
 ## License
 
 [MIT](LICENSE) © 2026 [Arax7X](https://github.com/Arax7X)
+
+## Checking times
+
+`atlas-cron matches "0 9 * * *" "2026-01-05 09:00"` exits 0 if the schedule runs then. `atlas-cron agenda jobs.cron --hours 48` lists every run and marks jobs that start together.
