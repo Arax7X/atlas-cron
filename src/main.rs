@@ -11,6 +11,7 @@ USAGE
   atlas-cron explain <EXPR>
   atlas-cron from <ENGLISH> [-n COUNT] [--tz ZONE] [--json]
   atlas-cron next <EXPR> [-n COUNT] [--tz ZONE] [--from TIME] [--json]
+  atlas-cron matches <EXPR> <TIME> [--tz ZONE]
   atlas-cron check <FILE> [--tz ZONE]
   atlas-cron run <FILE> [--tz ZONE] [--dry-run]
 
@@ -333,6 +334,26 @@ fn real_main() -> Result<(), (u8, String)> {
                 None => print_next(&s, &args, Local, "local"),
             }
             .map_err(usage)
+        }
+        Some("matches") => {
+            let s = schedule_arg(&args).map_err(usage)?;
+            let time = args
+                .positional
+                .get(2)
+                .ok_or_else(|| usage("missing time, for example \"2026-01-05 09:00\"".into()))?;
+            let hit = match &args.tz {
+                Some(name) => {
+                    let tz = parse_tz(name).map_err(usage)?;
+                    s.matches(&parse_from(Some(time), &tz).map_err(usage)?)
+                }
+                None => s.matches(&parse_from(Some(time), &Local).map_err(usage)?),
+            };
+            if hit {
+                println!("yes: {} runs at {time}", s);
+                Ok(())
+            } else {
+                Err((1, format!("no: {s} does not run at {time}")))
+            }
         }
         Some("check") => {
             let (path, file) = load_file(&args)?;
