@@ -304,6 +304,27 @@ where
         }
     }
     runs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    if args.json {
+        let items: Vec<String> = runs
+            .iter()
+            .map(|(at, label)| {
+                let label: String = label
+                    .chars()
+                    .flat_map(|c| match c {
+                        '"' | '\\' => vec!['\\', c],
+                        c if c.is_control() => vec![' '],
+                        c => vec![c],
+                    })
+                    .collect();
+                format!(
+                    "{{\"at\":\"{}\",\"job\":\"{label}\"}}",
+                    at.format("%Y-%m-%dT%H:%M:%S%:z")
+                )
+            })
+            .collect();
+        println!("[{}]", items.join(","));
+        return Ok(());
+    }
     for (i, (at, label)) in runs.iter().enumerate() {
         let shared = (i > 0 && runs[i - 1].0 == *at) || runs.get(i + 1).is_some_and(|next| next.0 == *at);
         let mark = if shared { "  [same time]" } else { "" };

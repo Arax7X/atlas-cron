@@ -49,3 +49,22 @@ fn agenda_marks_jobs_that_collide() {
     ]);
     assert_eq!(out.matches("[same time]").count(), 2, "{out}");
 }
+
+#[test]
+fn agenda_json_escapes_job_names() {
+    let file = std::env::temp_dir().join(format!("json-{}.cron", std::process::id()));
+    std::fs::write(&file, "0 9 * * * echo \"hi\"\n").unwrap();
+    let path = file.to_str().unwrap();
+    let (code, out) = run(&[
+        "agenda",
+        path,
+        "--tz",
+        "UTC",
+        "--from",
+        "2026-01-05 00:00",
+        "--json",
+    ]);
+    assert_eq!(code, 0);
+    assert!(out.contains(r#""at":"2026-01-05T09:00:00+00:00""#), "{out}");
+    assert!(out.contains(r#"echo \"hi\""#), "{out}");
+}
