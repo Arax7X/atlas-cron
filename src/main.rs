@@ -305,8 +305,7 @@ where
     }
     runs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     for (i, (at, label)) in runs.iter().enumerate() {
-        let shared =
-            (i > 0 && runs[i - 1].0 == *at) || runs.get(i + 1).is_some_and(|next| next.0 == *at);
+        let shared = (i > 0 && runs[i - 1].0 == *at) || runs.get(i + 1).is_some_and(|next| next.0 == *at);
         let mark = if shared { "  [same time]" } else { "" };
         println!("{}  {label}{mark}", at.format("%a %Y-%m-%d %H:%M:%S %:z"));
     }
