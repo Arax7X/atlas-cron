@@ -39,6 +39,7 @@ OPTIONS
   --dry-run    Print what would run instead of running it
   --hours N    How far ahead the agenda looks (default: 24)
   --job TEXT   Only agenda jobs whose name or command contains TEXT
+  --clashes    Only agenda runs that start at the same time as another
 
 EXIT CODES
   0 success   1 a job or file failed   2 bad arguments or expression
@@ -54,6 +55,7 @@ struct Args {
     dry_run: bool,
     hours: u32,
     job: Option<String>,
+    clashes: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -66,6 +68,7 @@ fn parse_args() -> Result<Args, String> {
         dry_run: false,
         hours: 24,
         job: None,
+        clashes: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -89,6 +92,7 @@ fn parse_args() -> Result<Args, String> {
                     .ok_or_else(|| format!("--hours expects a number from 1 to 744, got `{v}`"))?;
             }
             "--json" => args.json = true,
+            "--clashes" => args.clashes = true,
             "--job" => args.job = Some(it.next().ok_or("--job needs a value")?),
             "--dry-run" => args.dry_run = true,
             "-h" | "--help" => args.positional.insert(0, "help".into()),
@@ -312,6 +316,15 @@ where
         }
     }
     runs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    if args.clashes {
+        let times: Vec<_> = runs.iter().map(|r| r.0.clone()).collect();
+        let mut i = 0;
+        runs.retain(|_| {
+            let shared = (i > 0 && times[i - 1] == times[i]) || times.get(i + 1) == Some(&times[i]);
+            i += 1;
+            shared
+        });
+    }
     if args.json {
         let items: Vec<String> = runs
             .iter()
