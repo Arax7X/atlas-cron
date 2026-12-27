@@ -34,3 +34,18 @@ fn agenda_lists_runs_in_time_order() {
     assert!(out.contains("2 run(s)"), "{out}");
     assert!(out.find("sooner").unwrap() < out.find("later").unwrap());
 }
+
+#[test]
+fn agenda_marks_jobs_that_collide() {
+    let file = std::env::temp_dir().join(format!("clash-{}.cron", std::process::id()));
+    std::fs::write(&file, "0 9 * * * echo one\n0 9 * * * echo two\n").unwrap();
+    let (_, out) = run(&[
+        "agenda",
+        file.to_str().unwrap(),
+        "--tz",
+        "UTC",
+        "--from",
+        "2026-01-05 00:00",
+    ]);
+    assert_eq!(out.matches("[same time]").count(), 2, "{out}");
+}
