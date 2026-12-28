@@ -302,10 +302,6 @@ where
     let mut runs = Vec::new();
     let mut cut = Vec::new();
     for entry in &file.entries {
-        let wanted = args.job.as_deref().map(str::to_lowercase);
-        if wanted.is_some_and(|w| !entry.label().to_lowercase().contains(&w)) {
-            continue;
-        }
         let due = entry.schedule.upcoming(&from).take_while(|t| *t <= end);
         for (i, at) in due.take(PER_JOB + 1).enumerate() {
             if i == PER_JOB {
@@ -324,6 +320,15 @@ where
             i += 1;
             shared
         });
+    }
+    if let Some(wanted) = args.job.as_deref().map(str::to_lowercase) {
+        // Narrow to the job, keeping the runs that share a time with it when showing clashes.
+        let times: Vec<_> = runs
+            .iter()
+            .filter(|r| r.1.to_lowercase().contains(&wanted))
+            .map(|r| r.0.clone())
+            .collect();
+        runs.retain(|r| r.1.to_lowercase().contains(&wanted) || (args.clashes && times.contains(&r.0)));
     }
     if args.json {
         let items: Vec<String> = runs

@@ -118,3 +118,26 @@ fn agenda_can_list_only_clashes() {
         "{out}"
     );
 }
+
+#[test]
+fn job_and_clashes_show_what_the_job_collides_with() {
+    let file = jobs("agenda-both");
+    let (code, out) = run(&[
+        "agenda",
+        file.to_str().unwrap(),
+        "--from",
+        "2026-01-05 08:00",
+        "--hours",
+        "2",
+        "--tz",
+        "UTC",
+        "--job",
+        "backup",
+        "--clashes",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("backup") && out.contains("report") && !out.contains("mail"),
+        "{out}"
+    );
+}
