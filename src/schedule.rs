@@ -175,7 +175,37 @@ fn value(token: &str, kind: Kind) -> Result<u32, String> {
     }
     let names = kind.names();
     if token.len() >= 3 {
-        if let Some(i) = names.iter().position(|n| token.starts_with(n)) {
+        // `mon`, `monda` and `monday` are fine; `month` is not a day.
+        let full: &[&str] = match kind {
+            Kind::Month => &[
+                "january",
+                "february",
+                "march",
+                "april",
+                "may",
+                "june",
+                "july",
+                "august",
+                "september",
+                "october",
+                "november",
+                "december",
+            ],
+            _ => &[
+                "sunday",
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+            ],
+        };
+        if let Some(i) = names
+            .iter()
+            .zip(full)
+            .position(|(n, long)| token.starts_with(n) && long.starts_with(token))
+        {
             return Ok(i as u32 + kind.name_offset());
         }
     }

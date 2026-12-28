@@ -284,6 +284,9 @@ fn explanations() {
         ),
         ("* * * * *", "Every minute"),
         ("0 12 22 * *", "At 12:00, on the 22nd of the month"),
+        ("*/45 * * * *", "At minutes 0 and 45"),
+        ("0 */5 * * *", "At 00:00, 05:00, 10:00, 15:00 and 20:00"),
+        ("*/40 * * * * *", "At second 0 and 40"),
     ];
     for (expr, text) in cases {
         assert_eq!(Schedule::parse(expr).unwrap().explain(), text, "{expr}");
@@ -440,4 +443,14 @@ fn environment_lines_are_not_jobs() {
     assert_eq!(file.env[1], ("PATH".into(), "/usr/bin:/bin".into()));
     assert_eq!(file.env.len(), 2);
     assert_eq!(file.entries[0].command, "FOO=1 echo hi");
+}
+
+#[test]
+fn names_must_be_real_day_or_month_names() {
+    for good in ["0 0 * * monday", "0 0 * jan-sept tue-thurs", "0 0 * january *"] {
+        assert!(Schedule::parse(good).is_ok(), "{good}");
+    }
+    for bad in ["0 0 * * month", "0 0 * * sunny", "0 0 * junk *"] {
+        assert!(Schedule::parse(bad).is_err(), "{bad}");
+    }
 }
