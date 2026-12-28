@@ -56,8 +56,14 @@ fn join_values(values: &[u32], label: impl Fn(u32) -> String) -> String {
     }
 }
 
-fn every(raw: &str) -> Option<u32> {
+fn step(raw: &str) -> Option<u32> {
     raw.strip_prefix("*/").and_then(|s| s.parse().ok())
+}
+
+/// The step, only when it really is evenly spaced: `*/45` minutes runs at :00 and
+/// :45, so it is not "every 45 minutes". `size` is the length of the cycle.
+fn every(raw: &str, size: u32) -> Option<u32> {
+    step(raw).filter(|n| size.checked_rem(*n) == Some(0))
 }
 
 fn plural(n: u32, unit: &str) -> String {
@@ -103,7 +109,7 @@ impl Schedule {
                 extra.unwrap_or_default()
             ))
         } else if !self.dom.any {
-            Some(match every(&self.dom.raw) {
+            Some(match step(&self.dom.raw) {
                 Some(n) => format!("{} of the month", plural(n, "day")),
                 None => format!("on the {} of the month", join_values(&self.dom.values(), ordinal)),
             })
@@ -141,7 +147,12 @@ impl Schedule {
         let (min, hour) = (&self.minute, &self.hour);
 
         // Fixed clock times, e.g. "At 09:00 and 17:30".
-        if sec_zero && !min.any && !hour.any && every(&min.raw).is_none() && every(&hour.raw).is_none() {
+        if sec_zero
+            && !min.any
+            && !hour.any
+            && every(&min.raw, 60).is_none()
+            && every(&hour.raw, 24).is_none()
+        {
             let mins = min.values();
             let hours = hour.values();
             if mins.len() * hours.len() <= 6 {
@@ -164,7 +175,7 @@ impl Schedule {
         if self.has_seconds && !sec_zero {
             out = if self.second.any {
                 "Every second".into()
-            } else if let Some(n) = every(&self.second.raw) {
+            } else if let Some(n) = every(&self.second.raw, 60) {
                 format!("Every {n} seconds")
             } else {
                 format!(
@@ -176,12 +187,12 @@ impl Schedule {
 
         let minute_text = if min.any {
             "every minute".to_string()
-        } else if let Some(n) = every(&min.raw) {
+        } else if let Some(n) = every(&min.raw, 60) {
             plural(n, "minute")
         } else if let Some(m) = single(min) {
             let hour_window = {
                 let h = hour.values();
-                h.len() > 1 && h.windows(2).all(|w| w[1] == w[0] + 1) && every(&hour.raw).is_none()
+                h.len() > 1 && h.windows(2).all(|w| w[1] == w[0] + 1) && every(&hour.raw, 24).is_none()
             };
             if (hour.any || hour_window) && m == 0 {
                 "at the start of every hour".to_string()
@@ -191,7 +202,7 @@ impl Schedule {
                 "at the start of every hour".to_string()
             } else if hour.any {
                 format!("at {m} minutes past every hour")
-            } else if let Some(n) = every(&hour.raw) {
+            } else if let Some(n) = every(&hour.raw, 24) {
                 let tail = if n == 1 {
                     "every hour".to_string()
                 } else {
@@ -213,7 +224,7 @@ impl Schedule {
 
         if !hour.any {
             let hours = hour.values();
-            let text = if let Some(n) = every(&hour.raw) {
+            let text = if let Some(n) = every(&hour.raw, 24) {
                 plural(n, "hour")
             } else if hours.len() > 1 && hours.windows(2).all(|w| w[1] == w[0] + 1) {
                 format!("between {:02}:00 and {:02}:59", hours[0], hours[hours.len() - 1])
