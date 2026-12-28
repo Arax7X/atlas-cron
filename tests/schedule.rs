@@ -397,6 +397,9 @@ fn english_to_cron() {
         ("in january and july on the first at 6am", "0 6 1 1,7 *"),
         ("every 3 days", "0 0 */3 * *"),
         ("run every tuesday at 07:15", "15 7 * * tue"),
+        ("every monday through friday at 8am", "0 8 * * mon-fri"),
+        ("tuesday to thursday at noon", "0 12 * * tue-thu"),
+        ("saturday through monday at 6pm", "0 18 * * sun,mon,sat"),
     ];
     for (text, expected) in cases {
         let s = Schedule::from_english(text).unwrap_or_else(|e| panic!("{text}: {e}"));

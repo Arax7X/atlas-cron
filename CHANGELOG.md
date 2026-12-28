@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Plain English understands day ranges such as "monday through friday".
 - Words that only start like a day or month name, such as `month`, are rejected.
 - Steps that do not divide evenly, such as `*/45`, are explained by their real times.
 - The agenda marks jobs that start at the same moment.

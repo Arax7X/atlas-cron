@@ -164,6 +164,7 @@ impl Schedule {
     /// Builds a schedule from plain English.
     ///
     /// Understands phrases such as "every 15 minutes", "every weekday at 9am",
+    /// "monday through thursday at 8am",
     /// "at 9:30 and 17:30 on mondays and fridays", "every 2 hours between 9am and 5pm",
     /// "on the 1st and 15th at noon", "on the last day of the month at 18:00",
     /// "every year on march 3rd", "hourly", "daily", "weekly" and "monthly".
@@ -266,8 +267,18 @@ impl Schedule {
                 }
                 _ => {
                     if let Some(d) = day_index(w) {
-                        s.dow.push(d);
-                        i += 1;
+                        // "monday through friday", "sat to mon"
+                        let end = matches!(next, Some("through" | "thru" | "to" | "until"))
+                            .then(|| words.get(i + 2).and_then(|x| day_index(x)))
+                            .flatten();
+                        if let Some(end) = end {
+                            let span = (end + 7 - d) % 7;
+                            s.dow.extend((0..=span).map(|n| (d + n) % 7));
+                            i += 3;
+                        } else {
+                            s.dow.push(d);
+                            i += 1;
+                        }
                     } else if let Some(m) = month_index(w) {
                         let day = next.and_then(ordinal);
                         s.month = Some(merge(s.month.take(), m));
