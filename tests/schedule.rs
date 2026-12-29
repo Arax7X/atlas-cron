@@ -544,3 +544,19 @@ fn english_bare_hour_after_at_is_not_a_second_date() {
     let s = Schedule::from_english("on the 1st and 15 at 8am").unwrap();
     assert_eq!(s.as_str(), "0 8 1,15 * *");
 }
+
+#[test]
+fn english_never_drops_part_of_an_interval_with_a_time() {
+    let ok = |text: &str| Schedule::from_english(text).unwrap().as_str().to_string();
+    assert_eq!(ok("every minute at 9am"), "* 9 * * *");
+    assert_eq!(ok("every 10 seconds at 9am"), "*/10 * 9 * * *");
+    assert_eq!(ok("every 15 minutes at 9am"), "*/15 9 * * *");
+    for text in [
+        "every 15 minutes at 9:30",
+        "every hour at 9:30",
+        "every 2 hours at 9am",
+    ] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("not both"), "{text}: {e}");
+    }
+}

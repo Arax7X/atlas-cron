@@ -448,13 +448,13 @@ fn build(mut s: Spec) -> Result<Schedule, ParseError> {
 
     // Clock times: they must share one minute, since cron can't pair hours with minutes.
     if !s.times.is_empty() {
-        if s.hour_step.is_some() || s.minute.as_deref().is_some_and(|m| m.starts_with("*/")) {
-            if s.times.len() == 1 && s.hour_range.is_none() {
-                // "every 15 minutes at 9am" → every 15 minutes during the 9 o'clock hour
-                s.hour = Some(s.times[0].0.to_string());
-            } else {
+        if has_interval {
+            // "every 15 minutes at 9am" → every 15 minutes during the 9 o'clock hour
+            let (hour, minute) = s.times[0];
+            if s.times.len() > 1 || minute != 0 || s.hour_step.is_some() || s.hour_range.is_some() {
                 return Err(err("mix either clock times or an interval, not both"));
             }
+            s.hour = Some(hour.to_string());
         } else {
             let minutes: Vec<u32> = s.times.iter().map(|t| t.1).collect();
             if minutes.iter().any(|m| *m != minutes[0]) {
