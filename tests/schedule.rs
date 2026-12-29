@@ -534,3 +534,13 @@ fn matches_agrees_with_next_on_clock_change_days() {
     assert!(s.matches(&at("2026-10-25T02:30:00+02:00")));
     assert!(!s.matches(&at("2026-10-25T02:30:00+01:00")));
 }
+
+#[test]
+fn english_bare_hour_after_at_is_not_a_second_date() {
+    for text in ["on the 1st at 8", "annually on 25 december at 8"] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("could be a time or a day"), "{e}");
+    }
+    let s = Schedule::from_english("on the 1st and 15 at 8am").unwrap();
+    assert_eq!(s.as_str(), "0 8 1,15 * *");
+}

@@ -327,7 +327,9 @@ impl Schedule {
                         // "at 9" must not quietly become the 9th of the month.
                         let bare = w.bytes().all(|b| b.is_ascii_digit());
                         let after_on = i > 0 && matches!(words[i - 1], "on" | "day" | "days");
-                        if bare && !after_on && s.dom.is_none() {
+                        // "on the 1st at 8" must not add the 8th either.
+                        let after_at = i > 0 && words[i - 1] == "at";
+                        if bare && !after_on && (s.dom.is_none() || after_at) {
                             return Err(err(format!(
                                 "`{w}` could be a time or a day: write \"{w}am\" or \"{w}:00\" for a time, or \"on {w}\" for a day"
                             )));
