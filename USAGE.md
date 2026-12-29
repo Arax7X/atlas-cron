@@ -27,7 +27,7 @@ Cron is everywhere, and so are the bugs around it: backups that silently skip th
 - **Write it in English.** `from` turns "every weekday at 9am" into `0 9 * * mon-fri`, and it says plainly when something can't be expressed in cron (such as 9:00 *and* 17:30 in one schedule) instead of guessing.
 - **Readable.** `explain` turns any expression into plain English, which is useful in code review and in dashboards.
 - **Complete syntax.** Five or six fields (seconds), ranges, lists, steps, `mon-fri` and `jan` names, wrap-around ranges like `fri-mon`, `L` for the last day of the month, `7` as Sunday, and `@daily`-style macros.
-- **Classic semantics.** When both day-of-month and day-of-week are set, either can match, just like Vixie cron.
+- **Classic semantics.** When both day-of-month and day-of-week are set, either can match; if one starts with `*` (like `*/2`), both must. This is what Vixie cron does.
 - **Clear errors.** Mistakes name the field and the reason, and `check` reports every bad line in a file at once.
 - **Small and safe.** Pure Rust, `unsafe` forbidden, and only `chrono` (plus `chrono-tz` for the CLI).
 

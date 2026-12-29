@@ -127,6 +127,9 @@ impl Schedule {
         });
 
         match (dom, dow) {
+            (Some(d), Some(w)) if self.dom.starred() || self.dow.starred() => {
+                parts.push(format!("{d}, only on {w}"))
+            }
             (Some(d), Some(w)) => parts.push(format!("{d} or on {w}")),
             (Some(d), None) => parts.push(d),
             (None, Some(w)) => parts.push(w),

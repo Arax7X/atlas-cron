@@ -495,3 +495,14 @@ fn english_month_ranges_and_impossible_weekday_dates() {
     }
     assert!(Schedule::from_english("on the 1st and on mondays at 9am").is_ok());
 }
+
+#[test]
+fn a_starred_day_field_must_match_together_with_the_other() {
+    // Every second day, only when it is a Monday: Debian and cronie do the same.
+    assert_eq!(
+        next_n("0 0 */2 * mon", utc(2026, 1, 1, 0, 0, 0), 2),
+        ["2026-01-05 00:00:00", "2026-01-19 00:00:00"]
+    );
+    let s: Schedule = "0 0 */2 * mon".parse().unwrap();
+    assert_eq!(s.explain(), "At 00:00, every 2 days of the month, only on Monday");
+}

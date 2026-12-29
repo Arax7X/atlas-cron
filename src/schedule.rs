@@ -80,6 +80,11 @@ pub(crate) struct Field {
 }
 
 impl Field {
+    /// The field was written starting with `*`, such as `*` or `*/2`.
+    pub(crate) fn starred(&self) -> bool {
+        self.raw.starts_with(['*', '?'])
+    }
+
     fn has(&self, v: u32) -> bool {
         self.bits & (1u64 << v) != 0
     }
@@ -321,13 +326,12 @@ impl Schedule {
             self.dom.has(date.day())
         };
         let dow_hit = self.dow.has(date.weekday().num_days_from_sunday());
-        let dom_restricted = !self.dom.any || self.last_day;
-        let dow_restricted = !self.dow.any;
-        // Classic cron rule: if both are restricted, either one may match.
-        if dom_restricted && dow_restricted {
-            dom_hit || dow_hit
-        } else {
+        // Classic cron rule: either field may match, unless one of them starts
+        // with `*` (also `*/2`), and then both have to.
+        if self.dom.starred() || self.dow.starred() {
             dom_hit && dow_hit
+        } else {
+            dom_hit || dow_hit
         }
     }
 
