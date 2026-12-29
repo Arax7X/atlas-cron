@@ -478,3 +478,20 @@ fn english_times_are_never_read_as_days_of_the_month() {
         assert!(e.message.contains("time or a day"), "{text}: {}", e.message);
     }
 }
+
+#[test]
+fn english_month_ranges_and_impossible_weekday_dates() {
+    let s = Schedule::from_english("january through march on the 1st at 9am").unwrap();
+    assert_eq!(s.as_str(), "0 9 1 1,2,3 *");
+    let s = Schedule::from_english("daily at 9am november to february").unwrap();
+    assert_eq!(Schedule::parse("0 9 * 11,12,1,2 *").unwrap(), s);
+    for text in [
+        "first monday of the month at 9am",
+        "last friday at 5pm",
+        "9am on friday the 13th",
+    ] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("can't express"), "{text}: {}", e.message);
+    }
+    assert!(Schedule::from_english("on the 1st and on mondays at 9am").is_ok());
+}

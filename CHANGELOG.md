@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Month ranges such as "january through march" are understood.
+- "first monday" and "friday the 13th" are rejected, since cron would run them far too often.
 - A bare number such as "at 9" is rejected instead of being read as the 9th of the month.
 - Times written as "17.30" or "9 a.m." are understood.
 - "from monday through friday" can come before a time window.

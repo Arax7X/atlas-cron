@@ -211,6 +211,18 @@ impl Schedule {
             ));
         }
 
+        // "first monday" and "friday 13th" need both to match, but cron runs on either.
+        let day = |w: &str| day_index(w).is_some();
+        for pair in words.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let nth = |w: &str| w == "last" || ordinal(w).is_some() && !w.bytes().all(|c| c.is_ascii_digit());
+            if nth(a) && day(b) || day(a) && nth(b) {
+                return Err(err(format!(
+                    "cron can't express \"{a} {b}\": it would run on every matching weekday and every matching date"
+                )));
+            }
+        }
+
         let mut s = Spec::default();
         let mut i = 0;
         while i < words.len() {
@@ -292,6 +304,17 @@ impl Schedule {
                             i += 1;
                         }
                     } else if let Some(m) = month_index(w) {
+                        // "january through march", "nov to feb"
+                        let end = matches!(next, Some("through" | "thru" | "to" | "until"))
+                            .then(|| words.get(i + 2).and_then(|x| month_index(x)))
+                            .flatten();
+                        if let Some(end) = end {
+                            for n in 0..=(end + 12 - m) % 12 {
+                                s.month = Some(merge(s.month.take(), (m - 1 + n) % 12 + 1));
+                            }
+                            i += 3;
+                            continue;
+                        }
                         let day = next.and_then(ordinal);
                         s.month = Some(merge(s.month.take(), m));
                         if let Some(d) = day {
