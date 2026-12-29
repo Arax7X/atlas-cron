@@ -506,3 +506,16 @@ fn a_starred_day_field_must_match_together_with_the_other() {
     let s: Schedule = "0 0 */2 * mon".parse().unwrap();
     assert_eq!(s.explain(), "At 00:00, every 2 days of the month, only on Monday");
 }
+
+#[test]
+fn every_second_schedules_survive_the_repeated_hour() {
+    // 02:10 the second time round, after the clocks went back.
+    let from = DateTime::parse_from_rfc3339("2026-10-25T02:10:00+01:00")
+        .unwrap()
+        .with_timezone(&Amsterdam);
+    for expr in ["* * * * * *", "*/5 * * * * *"] {
+        let s: Schedule = expr.parse().unwrap();
+        let next = s.next_after(&from).expect(expr);
+        assert_eq!(next.to_rfc3339(), "2026-10-25T03:00:00+01:00", "{expr}");
+    }
+}

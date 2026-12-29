@@ -269,7 +269,8 @@ impl Schedule {
     pub fn next_after<Tz: TimeZone>(&self, after: &DateTime<Tz>) -> Option<DateTime<Tz>> {
         let tz = after.timezone();
         let mut local = after.naive_local();
-        for _ in 0..512 {
+        // Enough to step over a whole repeated hour (or two) second by second.
+        for _ in 0..10_000 {
             let candidate = self.next_naive(local)?;
             match tz.from_local_datetime(&candidate) {
                 LocalResult::Single(dt) if dt > *after => return Some(dt),
