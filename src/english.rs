@@ -175,12 +175,22 @@ impl Schedule {
     /// assert_eq!(s.as_str(), "0 9 * * mon-fri");
     /// ```
     pub fn from_english(text: &str) -> Result<Schedule, ParseError> {
-        let cleaned: String = text
+        let lower: Vec<char> = text
             .to_lowercase()
+            .replace("a.m.", "am")
+            .replace("p.m.", "pm")
             .chars()
-            .map(|c| {
+            .collect();
+        let digit = |i: usize| lower.get(i).is_some_and(char::is_ascii_digit);
+        let cleaned: String = lower
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
                 if c.is_alphanumeric() || c == ':' || c == '-' {
                     c
+                } else if c == '.' && i > 0 && digit(i - 1) && digit(i + 1) {
+                    // "17.30" is a time, as it is written in much of Europe.
+                    ':'
                 } else {
                     ' '
                 }
@@ -219,6 +229,8 @@ impl Schedule {
                 | "daily" | "nightly" | "night" | "hourly" | "weekly" | "week" | "yearly" | "annually"
                 | "year" | "minutely"
                     if handled_keyword(w, &words, &mut i, &mut s)? => {}
+                // "from monday through friday" names days, not a time window.
+                "from" if next.is_some_and(|x| day_index(x).is_some()) => i += 1,
                 "between" | "from" => {
                     let (a, used_a) = words
                         .get(i + 1)
@@ -289,6 +301,14 @@ impl Schedule {
                             i += 1;
                         }
                     } else if let Some(d) = ordinal(w) {
+                        // "at 9" must not quietly become the 9th of the month.
+                        let bare = w.bytes().all(|b| b.is_ascii_digit());
+                        let after_on = i > 0 && matches!(words[i - 1], "on" | "day" | "days");
+                        if bare && !after_on && s.dom.is_none() {
+                            return Err(err(format!(
+                                "`{w}` could be a time or a day: write \"{w}am\" or \"{w}:00\" for a time, or \"on {w}\" for a day"
+                            )));
+                        }
                         s.dom = Some(merge(s.dom.take(), d));
                         i += 1;
                     } else {

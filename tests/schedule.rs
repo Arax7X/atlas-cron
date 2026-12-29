@@ -457,3 +457,24 @@ fn names_must_be_real_day_or_month_names() {
         assert!(Schedule::parse(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn english_times_are_never_read_as_days_of_the_month() {
+    for (text, expected) in [
+        ("every weekday at 17.30", "30 17 * * mon-fri"),
+        ("daily at 9 a.m.", "0 9 * * *"),
+        ("daily at 9.30pm", "30 21 * * *"),
+        ("on the 1 and 15 at noon", "0 12 1,15 * *"),
+        (
+            "every 15 minutes from monday through friday between 9am and 5pm",
+            "*/15 9-16 * * mon-fri",
+        ),
+    ] {
+        let s = Schedule::from_english(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        assert_eq!(s.as_str(), expected, "{text}");
+    }
+    for text in ["every weekday at 9", "daily at 17", "9am and 17"] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("time or a day"), "{text}: {}", e.message);
+    }
+}

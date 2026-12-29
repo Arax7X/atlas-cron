@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A bare number such as "at 9" is rejected instead of being read as the 9th of the month.
+- Times written as "17.30" or "9 a.m." are understood.
+- "from monday through friday" can come before a time window.
 - Plain English understands day ranges such as "monday through friday".
 - Words that only start like a day or month name, such as `month`, are rejected.
 - Steps that do not divide evenly, such as `*/45`, are explained by their real times.
