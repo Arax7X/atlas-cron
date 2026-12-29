@@ -519,3 +519,18 @@ fn every_second_schedules_survive_the_repeated_hour() {
         assert_eq!(next.to_rfc3339(), "2026-10-25T03:00:00+01:00", "{expr}");
     }
 }
+
+#[test]
+fn matches_agrees_with_next_on_clock_change_days() {
+    let s: Schedule = "30 2 * * *".parse().unwrap();
+    let at = |text: &str| {
+        DateTime::parse_from_rfc3339(text)
+            .unwrap()
+            .with_timezone(&Amsterdam)
+    };
+    // Spring: 02:30 does not exist, so the job runs at 03:00.
+    assert!(s.matches(&at("2026-03-29T03:00:00+02:00")));
+    // Autumn: 02:30 happens twice and the job runs only the first time.
+    assert!(s.matches(&at("2026-10-25T02:30:00+02:00")));
+    assert!(!s.matches(&at("2026-10-25T02:30:00+01:00")));
+}

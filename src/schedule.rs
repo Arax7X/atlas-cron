@@ -309,14 +309,13 @@ impl Schedule {
         }
     }
 
-    /// Whether `at` (to the second) matches this schedule.
+    /// Whether this schedule fires at `at` (to the second). Daylight saving is
+    /// handled as in [`Schedule::next_after`].
     pub fn matches<Tz: TimeZone>(&self, at: &DateTime<Tz>) -> bool {
-        let t = at.naive_local();
-        self.second.has(t.second())
-            && self.minute.has(t.minute())
-            && self.hour.has(t.hour())
-            && self.month.has(t.month())
-            && self.day_matches(t.date())
+        // Not `with_nanosecond`, which gives up on a repeated autumn time.
+        let whole = at.clone() - Duration::nanoseconds(at.timestamp_subsec_nanos().into());
+        let just_before = whole.clone() - Duration::seconds(1);
+        self.next_after(&just_before) == Some(whole)
     }
 
     fn day_matches(&self, date: NaiveDate) -> bool {
