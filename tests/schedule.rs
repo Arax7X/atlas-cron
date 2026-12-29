@@ -584,3 +584,13 @@ fn english_refuses_intervals_cron_would_space_unevenly() {
     let s = Schedule::from_english("every 5 hours between 9am and 8pm").unwrap();
     assert_eq!(s.as_str(), "0 9-19/5 * * *");
 }
+
+#[test]
+fn cron_file_rejects_a_second_time_zone() {
+    let errors =
+        CronFile::parse("CRON_TZ=America/New_York\n0 9 * * * a\nCRON_TZ=Europe/London\n0 9 * * * b\n")
+            .unwrap_err();
+    assert_eq!(errors[0].line, 3);
+    assert!(errors[0].message.contains("second time zone"), "{errors:?}");
+    assert!(CronFile::parse("TZ=UTC\nCRON_TZ=UTC\n0 9 * * * a\n").is_ok());
+}

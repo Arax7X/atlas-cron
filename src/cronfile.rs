@@ -90,7 +90,17 @@ impl CronFile {
             }
             if let Some((name, value)) = assignment(trimmed) {
                 if name == "TZ" || name == "CRON_TZ" {
-                    file.timezone = Some(value);
+                    // There is one zone per file, so a second one would
+                    // silently move the jobs written above it.
+                    match &file.timezone {
+                        Some(first) if *first != value => errors.push(FileError {
+                            line,
+                            message: format!(
+                                "a second time zone ({value}, after {first}); use one file per zone"
+                            ),
+                        }),
+                        _ => file.timezone = Some(value),
+                    }
                 } else {
                     file.env.push((name, value));
                 }
