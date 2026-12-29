@@ -560,3 +560,17 @@ fn english_never_drops_part_of_an_interval_with_a_time() {
         assert!(e.message.contains("not both"), "{text}: {e}");
     }
 }
+
+#[test]
+fn english_windows_never_run_outside_the_times_given() {
+    for text in [
+        "every 15 minutes between 9:30am and 5pm",
+        "every 15 minutes between 9am and 5:30pm",
+        "every hour between 9:30am and 5pm",
+    ] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("partway through an hour"), "{text}: {e}");
+    }
+    let s = Schedule::from_english("every 15 minutes between 8am and 11:59pm").unwrap();
+    assert_eq!(s.as_str(), "*/15 8-23 * * *");
+}

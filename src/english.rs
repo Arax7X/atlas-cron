@@ -150,6 +150,8 @@ struct Spec {
     hour: Option<String>,
     hour_step: Option<u32>,
     hour_range: Option<(u32, u32)>,
+    cuts_an_hour: bool,
+    ends_mid_hour: bool,
     dom: Option<String>,
     month: Option<String>,
     dow: Vec<u32>,
@@ -270,6 +272,10 @@ impl Schedule {
                     if end < a.0 {
                         return Err(err("the window has to end later the same day"));
                     }
+                    // Cron can't open or close a window partway through an hour.
+                    // Once-an-hour schedules may still end at, say, 5:30pm.
+                    s.cuts_an_hour |= a.1 != 0;
+                    s.ends_mid_hour |= b.1 != 0 && b.1 != 59;
                     s.hour_range = Some((a.0, end));
                     i = j + 2 + used_b as usize;
                 }
@@ -443,6 +449,12 @@ fn build(mut s: Spec) -> Result<Schedule, ParseError> {
     if !has_day && !has_interval && s.times.is_empty() && s.hour_range.is_none() {
         return Err(err(
             "couldn't find a time or an interval, try \"every day at 9am\"",
+        ));
+    }
+
+    if s.cuts_an_hour || s.ends_mid_hour && (s.second.is_some() || s.minute.is_some()) {
+        return Err(err(
+            "cron can't start or stop partway through an hour, try \"between 9am and 5pm\"",
         ));
     }
 
