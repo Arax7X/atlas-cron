@@ -574,3 +574,13 @@ fn english_windows_never_run_outside_the_times_given() {
     let s = Schedule::from_english("every 15 minutes between 8am and 11:59pm").unwrap();
     assert_eq!(s.as_str(), "*/15 8-23 * * *");
 }
+
+#[test]
+fn english_refuses_intervals_cron_would_space_unevenly() {
+    for text in ["every 45 minutes", "every 40 seconds", "every 7 hours"] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("divide evenly"), "{text}: {e}");
+    }
+    let s = Schedule::from_english("every 5 hours between 9am and 8pm").unwrap();
+    assert_eq!(s.as_str(), "0 9-19/5 * * *");
+}

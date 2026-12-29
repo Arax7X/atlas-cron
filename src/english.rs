@@ -149,6 +149,7 @@ struct Spec {
     minute: Option<String>,
     hour: Option<String>,
     hour_step: Option<u32>,
+    uneven_hours: bool,
     hour_range: Option<(u32, u32)>,
     cuts_an_hour: bool,
     ends_mid_hour: bool,
@@ -360,6 +361,12 @@ fn merge(existing: Option<String>, v: u32) -> String {
     }
 }
 
+fn uneven_interval(n: u32, unit: &str) -> ParseError {
+    err(format!(
+        "every {n} {unit}s doesn't divide evenly, so cron would leave a shorter gap; pick a number that does"
+    ))
+}
+
 /// Handles "every …", "hourly", "daily" and friends. Returns false for a plain filler word.
 fn handled_keyword(w: &str, words: &[&str], i: &mut usize, s: &mut Spec) -> Result<bool, ParseError> {
     let next = words.get(*i + 1).copied();
@@ -375,6 +382,21 @@ fn handled_keyword(w: &str, words: &[&str], i: &mut usize, s: &mut Spec) -> Resu
                 })?;
                 if n == 0 {
                     return Err(err("the interval can't be 0"));
+                }
+                // "*/45" runs at :00 and :45, which is not every 45 minutes.
+                let size = if u == "day" {
+                    0
+                } else if u == "hour" {
+                    24
+                } else {
+                    60
+                };
+                let uneven = size > 0 && n < size && size % n != 0;
+                if uneven && u != "hour" {
+                    return Err(uneven_interval(n, u));
+                }
+                if uneven {
+                    s.uneven_hours = true;
                 }
                 match u {
                     "second" if n < 60 => s.second = Some(format!("*/{n}")),
@@ -456,6 +478,11 @@ fn build(mut s: Spec) -> Result<Schedule, ParseError> {
         return Err(err(
             "cron can't start or stop partway through an hour, try \"between 9am and 5pm\"",
         ));
+    }
+
+    // Inside a window the steps simply start at its first hour, so that's fine.
+    if let (true, None, Some(n)) = (s.uneven_hours, s.hour_range, s.hour_step) {
+        return Err(uneven_interval(n, "hour"));
     }
 
     // Clock times: they must share one minute, since cron can't pair hours with minutes.
