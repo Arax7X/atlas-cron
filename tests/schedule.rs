@@ -626,3 +626,13 @@ fn english_refuses_periods_that_would_run_far_too_often() {
         assert_eq!(Schedule::from_english(text).unwrap().as_str(), expr, "{text}");
     }
 }
+
+#[test]
+fn english_refuses_a_weekday_on_a_date() {
+    for text in ["every friday on the 13th", "on the 1st on mondays at 9am"] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("cron can't express"), "{text}: {e}");
+    }
+    let s = Schedule::from_english("on mondays and on the 1st").unwrap();
+    assert_eq!(s.as_str(), "0 0 1 * mon");
+}

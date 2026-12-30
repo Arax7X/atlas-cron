@@ -240,6 +240,17 @@ impl Schedule {
             }
         }
 
+        // The same request with a word between: "friday on the 13th".
+        for w in words.windows(3) {
+            let date = |x: &str| ordinal(x).is_some();
+            if matches!(w[1], "on" | "in") && (day(w[0]) && date(w[2]) || date(w[0]) && day(w[2])) {
+                return Err(err(format!(
+                    "cron can't express \"{} {} {}\": it would run on every matching weekday and every matching date",
+                    w[0], w[1], w[2]
+                )));
+            }
+        }
+
         let mut s = Spec::default();
         let mut i = 0;
         while i < words.len() {

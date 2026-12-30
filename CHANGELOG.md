@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- "every friday on the 13th" is refused like "friday the 13th".
 - Phrases such as "every month on friday" or "every week on the 1st" are refused instead of running far too often.
 - A job file that starts with a byte order mark is read, not rejected.
 - Month ranges such as "january through march" are understood.
