@@ -650,3 +650,29 @@ fn english_reads_ranges_written_with_a_hyphen() {
     let e = Schedule::from_english("every 15 minutes 9am-5pm").unwrap_err();
     assert!(e.message.contains("between"), "{e}");
 }
+
+#[test]
+fn a_date_and_the_last_day_of_the_month_both_run() {
+    for text in [
+        "on the 15th and the last day of the month at 9am",
+        "on the last day of the month and on the 15th at 9am",
+    ] {
+        let s = Schedule::from_english(text).unwrap();
+        assert!(
+            s.explain().contains("on the last day and the 15th of the month"),
+            "{text}: {}",
+            s.explain()
+        );
+        let from = chrono::DateTime::parse_from_rfc3339("2026-02-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let days: Vec<String> = s
+            .upcoming(&from)
+            .take(2)
+            .map(|t| t.format("%m-%d").to_string())
+            .collect();
+        assert_eq!(days, ["02-15", "02-28"], "{text}");
+    }
+    assert!(Schedule::parse("0 9 */2,L * *").is_err());
+    assert!(Schedule::from_english("every 2 days on the last day of the month").is_err());
+}

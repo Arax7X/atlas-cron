@@ -137,7 +137,7 @@ scheduler.run();
 | `a-b` | range | `9-17` |
 | `a,b` | list | `1,15` |
 | `*/n`, `a/n` | step | `*/15`, `5/15` |
-| `L` | last day of month | `0 0 L * *` |
+| `L` | last day of month, alone or in a list | `0 0 L * *`, `0 0 15,L * *` |
 | `@yearly` `@monthly` `@weekly` `@daily` `@hourly` | macros | `@daily` |
 
 ## Development

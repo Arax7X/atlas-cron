@@ -428,15 +428,28 @@ impl FromStr for Schedule {
         };
 
         let dom_raw = rest[2].trim();
-        let last_day = dom_raw.eq_ignore_ascii_case("l");
-        let dom = if last_day {
+        // `L` may stand alone or in a list, such as `15,L`.
+        let numbers: Vec<&str> = dom_raw
+            .split(',')
+            .filter(|p| !p.eq_ignore_ascii_case("l"))
+            .collect();
+        let last_day = numbers.len() < dom_raw.split(',').count();
+        let dom = if !last_day {
+            Field::parse(dom_raw, Kind::DayOfMonth)?
+        } else if numbers.is_empty() {
             Field {
                 bits: 0,
                 any: false,
                 raw: "L".into(),
             }
         } else {
-            Field::parse(dom_raw, Kind::DayOfMonth)?
+            if numbers.iter().any(|p| p.contains(['*', '?'])) {
+                return Err(ParseError {
+                    field: Kind::DayOfMonth.name(),
+                    message: "`L` can only be listed with dates, such as `15,L`".into(),
+                });
+            }
+            Field::parse(&numbers.join(","), Kind::DayOfMonth)?
         };
 
         Ok(Schedule {

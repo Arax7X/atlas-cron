@@ -334,7 +334,10 @@ impl Schedule {
                 }
                 "last" => {
                     if matches!(next, Some("day")) {
-                        s.dom = Some("L".into());
+                        s.dom = Some(match s.dom.take() {
+                            Some(dates) => format!("{dates},L"),
+                            None => "L".into(),
+                        });
                         i += 2;
                     } else {
                         return Err(err("only \"last day of the month\" is supported for `last`"));
@@ -500,6 +503,14 @@ fn handled_keyword(w: &str, words: &[&str], i: &mut usize, s: &mut Spec) -> Resu
 }
 
 fn build(mut s: Spec) -> Result<Schedule, ParseError> {
+    if s.dom
+        .as_deref()
+        .is_some_and(|d| d.contains('*') && d.contains(','))
+    {
+        return Err(err(
+            "cron can't mix \"every N days\" with a date: use one of them",
+        ));
+    }
     // Cron runs on either a date or a weekday, so these would run far too often.
     if s.weekly && s.dow.is_empty() && s.dom.is_some() {
         return Err(err(

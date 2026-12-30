@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A date together with "the last day of the month" now runs on both instead of dropping the date, and lists such as `15,L` work in expressions.
 - Ranges written with a hyphen, such as "mon-fri" or "from 9am-5pm", are understood.
 - "every friday on the 13th" is refused like "friday the 13th".
 - Phrases such as "every month on friday" or "every week on the 1st" are refused instead of running far too often.
