@@ -676,3 +676,23 @@ fn a_date_and_the_last_day_of_the_month_both_run() {
     assert!(Schedule::parse("0 9 */2,L * *").is_err());
     assert!(Schedule::from_english("every 2 days on the last day of the month").is_err());
 }
+
+#[test]
+fn english_refuses_a_weekday_and_a_date_unless_joined_with_and() {
+    for text in [
+        "every weekday on the 1st at 9am",
+        "on the last day of the month on weekdays at 9am",
+        "at 9am on weekends on the 15th",
+        "on the 1st of january on weekdays",
+    ] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("can't express"), "{text}: {e}");
+    }
+    for (text, expr) in [
+        ("on mondays and on the 1st at 9am", "0 9 1 * mon"),
+        ("on the 1st of the month and on fridays at 9am", "0 9 1 * fri"),
+        ("on the 15th and every weekend at 9am", "0 9 15 * sun,sat"),
+    ] {
+        assert_eq!(Schedule::from_english(text).unwrap().as_str(), expr, "{text}");
+    }
+}

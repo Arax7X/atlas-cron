@@ -265,6 +265,35 @@ impl Schedule {
             }
         }
 
+        // "every weekday on the 1st" means both, but cron would run on either.
+        // Only an "and" between the two asks for either.
+        let weekday = |w: &str| {
+            day(w)
+                || matches!(
+                    w,
+                    "weekday" | "weekdays" | "workday" | "workdays" | "weekend" | "weekends"
+                )
+        };
+        let date = |w: &str| w == "last" || ordinal(w).is_some() && !w.bytes().all(|c| c.is_ascii_digit());
+        let asks_for_either = words.iter().enumerate().any(|(i, w)| {
+            let Some(&before) = i.checked_sub(1).and_then(|p| words.get(p)) else {
+                return false;
+            };
+            let after = words[i + 1..]
+                .iter()
+                .find(|w| !matches!(**w, "on" | "in" | "every" | "each"));
+            let month = month_index(before).is_some() || before.starts_with("month");
+            *w == "and"
+                && after.is_some_and(|&after| {
+                    weekday(before) && date(after) || (date(before) || month) && weekday(after)
+                })
+        });
+        if words.iter().any(|w| weekday(w)) && words.iter().any(|w| date(w)) && !asks_for_either {
+            return Err(err(
+                "cron can't express a weekday and a date together: it would run on every matching weekday and every matching date (to get either, join them with \"and\")",
+            ));
+        }
+
         let mut s = Spec::default();
         let mut i = 0;
         while i < words.len() {
