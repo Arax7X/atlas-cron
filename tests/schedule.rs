@@ -636,3 +636,17 @@ fn english_refuses_a_weekday_on_a_date() {
     let s = Schedule::from_english("on mondays and on the 1st").unwrap();
     assert_eq!(s.as_str(), "0 0 1 * mon");
 }
+
+#[test]
+fn english_reads_ranges_written_with_a_hyphen() {
+    for (text, expr) in [
+        ("mon-fri at 9:30", "30 9 * * mon-fri"),
+        ("every monday-friday at 9am", "0 9 * * mon-fri"),
+        ("every hour from 9am-5pm", "0 9-16 * * *"),
+        ("january-march on the 1st", "0 0 1 1,2,3 *"),
+    ] {
+        assert_eq!(Schedule::from_english(text).unwrap().as_str(), expr, "{text}");
+    }
+    let e = Schedule::from_english("every 15 minutes 9am-5pm").unwrap_err();
+    assert!(e.message.contains("between"), "{e}");
+}

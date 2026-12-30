@@ -64,6 +64,19 @@ fn month_index(word: &str) -> Option<u32> {
         .map(|i| i as u32 + 1)
 }
 
+/// "mon-fri" and "9am-5pm" are read as "mon to fri" and "9am to 5pm".
+fn spell_out_range(word: &str) -> Vec<&str> {
+    if let Some((a, b)) = word.split_once('-') {
+        let days = day_index(a).is_some() && day_index(b).is_some();
+        let months = month_index(a).is_some() && month_index(b).is_some();
+        let times = time(a, None).is_some() && time(b, None).is_some();
+        if days || months || times {
+            return vec![a, "to", b];
+        }
+    }
+    vec![word]
+}
+
 fn ordinal(word: &str) -> Option<u32> {
     let words = [
         "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
@@ -201,6 +214,7 @@ impl Schedule {
             .collect();
         let words: Vec<&str> = cleaned
             .split_whitespace()
+            .flat_map(spell_out_range)
             .filter(|w| {
                 !matches!(
                     *w,
@@ -259,6 +273,11 @@ impl Schedule {
 
             // Times: "9am", "9:30", "noon", "5 pm"
             if let Some((t, used)) = time(w, next) {
+                if words.get(i + 1 + used as usize) == Some(&"to") {
+                    return Err(err(
+                        "write a window as \"between 9am and 5pm\" or \"from 9am to 5pm\"",
+                    ));
+                }
                 s.times.push(t);
                 i += 1 + used as usize;
                 continue;
