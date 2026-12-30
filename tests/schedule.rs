@@ -594,3 +594,11 @@ fn cron_file_rejects_a_second_time_zone() {
     assert!(errors[0].message.contains("second time zone"), "{errors:?}");
     assert!(CronFile::parse("TZ=UTC\nCRON_TZ=UTC\n0 9 * * * a\n").is_ok());
 }
+
+#[test]
+fn cron_file_may_start_with_a_byte_order_mark() {
+    let file = CronFile::parse("\u{feff}TZ=Europe/Amsterdam\n0 3 * * * a\n").unwrap();
+    assert_eq!(file.timezone.as_deref(), Some("Europe/Amsterdam"));
+    let file = CronFile::parse("\u{feff}# nightly\n0 3 * * * a\n").unwrap();
+    assert_eq!(file.entries.len(), 1);
+}

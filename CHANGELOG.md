@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A job file that starts with a byte order mark is read, not rejected.
 - Month ranges such as "january through march" are understood.
 - "first monday" and "friday the 13th" are rejected, since cron would run them far too often.
 - A bare number such as "at 9" is rejected instead of being read as the 9th of the month.

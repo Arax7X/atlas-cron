@@ -82,6 +82,9 @@ impl CronFile {
         let mut file = CronFile::default();
         let mut errors = Vec::new();
 
+        // Notepad and friends may start a file with a byte order mark.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+
         for (i, raw) in text.lines().enumerate() {
             let line = i + 1;
             let trimmed = raw.trim();
