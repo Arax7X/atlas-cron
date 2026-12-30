@@ -602,3 +602,27 @@ fn cron_file_may_start_with_a_byte_order_mark() {
     let file = CronFile::parse("\u{feff}# nightly\n0 3 * * * a\n").unwrap();
     assert_eq!(file.entries.len(), 1);
 }
+
+#[test]
+fn english_refuses_periods_that_would_run_far_too_often() {
+    for text in [
+        "every month on friday",
+        "monthly on monday at 9am",
+        "every year on friday",
+        "every week on the 1st",
+        "weekly on the 15th",
+        "every week on march 3rd",
+    ] {
+        assert!(Schedule::from_english(text).is_err(), "{text}");
+    }
+    for (text, expr) in [
+        ("every monday of every month at 9am", "0 9 * * mon"),
+        ("every month on mondays", "0 0 * * mon"),
+        ("every week on friday", "0 0 * * fri"),
+        ("every year on fridays in march", "0 0 * 3 fri"),
+        ("every week in january", "0 0 * 1 sun"),
+        ("every year on march 3rd", "0 0 3 3 *"),
+    ] {
+        assert_eq!(Schedule::from_english(text).unwrap().as_str(), expr, "{text}");
+    }
+}

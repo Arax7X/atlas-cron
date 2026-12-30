@@ -226,6 +226,20 @@ impl Schedule {
             }
         }
 
+        // "monthly on friday" means once a month, but cron would run every Friday.
+        for (i, w) in words.iter().enumerate() {
+            if !matches!(*w, "month" | "monthly") {
+                continue;
+            }
+            let after = &words[i + 1..];
+            let after = after.strip_prefix(&["on"]).unwrap_or(after);
+            if let Some(d) = after.first().filter(|d| day(d) && !d.ends_with('s')) {
+                return Err(err(format!(
+                    "cron can't run once a month on a {d}: write \"every {d}\" for each week, or \"on the 1st\" for once a month"
+                )));
+            }
+        }
+
         let mut s = Spec::default();
         let mut i = 0;
         while i < words.len() {
@@ -456,7 +470,19 @@ fn handled_keyword(w: &str, words: &[&str], i: &mut usize, s: &mut Spec) -> Resu
 }
 
 fn build(mut s: Spec) -> Result<Schedule, ParseError> {
-    if s.yearly {
+    // Cron runs on either a date or a weekday, so these would run far too often.
+    if s.weekly && s.dow.is_empty() && s.dom.is_some() {
+        return Err(err(
+            "a weekly schedule runs on a weekday, not a date: write \"every monday\" or \"every month on the 1st\"",
+        ));
+    }
+    if s.yearly && !s.dow.is_empty() && (s.month.is_none() || s.dom.is_some()) {
+        return Err(err(
+            "cron can't run once a year on a weekday: give a date, like \"every year on march 3rd\"",
+        ));
+    }
+    // "every year on fridays in march" already says which days: all of them.
+    if s.yearly && s.dow.is_empty() {
         s.month.get_or_insert_with(|| "1".into());
         s.dom.get_or_insert_with(|| "1".into());
     }
