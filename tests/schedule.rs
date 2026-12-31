@@ -696,3 +696,18 @@ fn english_refuses_a_weekday_and_a_date_unless_joined_with_and() {
         assert_eq!(Schedule::from_english(text).unwrap().as_str(), expr, "{text}");
     }
 }
+
+#[test]
+fn english_never_keeps_only_one_of_two_intervals_or_windows() {
+    for text in [
+        "every 15 minutes on weekdays and every hour on weekends",
+        "every 10 minutes and every 15 minutes",
+        "every 2 days and every 3 days",
+        "every 15 minutes between 9am and 5pm and between 7pm and 9pm",
+    ] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("use two schedules"), "{text}: {e}");
+    }
+    let s = Schedule::from_english("every 15 minutes every 2 hours").unwrap();
+    assert_eq!(s.as_str(), "*/15 */2 * * *");
+}

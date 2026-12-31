@@ -295,6 +295,8 @@ impl Schedule {
         }
 
         let mut s = Spec::default();
+        // Where the last interval ("every …") was, to spot a second one.
+        let mut interval_at = None;
         let mut i = 0;
         while i < words.len() {
             let w = words[i];
@@ -316,7 +318,23 @@ impl Schedule {
                 "at" | "and" | "on" | "in" | "every" | "each" | "day" | "days" | "month" | "monthly"
                 | "daily" | "nightly" | "night" | "hourly" | "weekly" | "week" | "yearly" | "annually"
                 | "year" | "minutely"
-                    if handled_keyword(w, &words, &mut i, &mut s)? => {}
+                    if {
+                        let start = i;
+                        let before = s.intervals();
+                        let handled = handled_keyword(w, &words, &mut i, &mut s)?;
+                        let after = s.intervals();
+                        if before != after {
+                            // Only one interval fits: a second one would replace the
+                            // first, or merge with it into something else.
+                            let replaced = before.iter().zip(&after).any(|(a, b)| a.is_some() && a != b);
+                            let joined = interval_at.is_some_and(|at| words[at..start].contains(&"and"));
+                            if replaced || joined {
+                                return Err(two_schedules("two different intervals"));
+                            }
+                            interval_at = Some(start);
+                        }
+                        handled
+                    } => {}
                 // "from monday through friday" names days, not a time window.
                 "from" if next.is_some_and(|x| day_index(x).is_some()) => i += 1,
                 "between" | "from" => {
@@ -350,6 +368,9 @@ impl Schedule {
                     // Once-an-hour schedules may still end at, say, 5:30pm.
                     s.cuts_an_hour |= a.1 != 0;
                     s.ends_mid_hour |= b.1 != 0 && b.1 != 59;
+                    if s.hour_range.is_some_and(|first| first != (a.0, end)) {
+                        return Err(two_schedules("two different time windows"));
+                    }
                     s.hour_range = Some((a.0, end));
                     i = j + 2 + used_b as usize;
                 }
@@ -428,6 +449,24 @@ impl Schedule {
 
         build(s)
     }
+}
+
+impl Spec {
+    /// The seconds, minutes, hours and days steps asked for so far.
+    fn intervals(&self) -> [Option<String>; 4] {
+        [
+            self.second.clone(),
+            self.minute.clone(),
+            self.hour_step.map(|n| n.to_string()),
+            self.dom.clone().filter(|d| d.starts_with('*')),
+        ]
+    }
+}
+
+fn two_schedules(what: &str) -> ParseError {
+    err(format!(
+        "cron can't hold {what} in one schedule; use two schedules"
+    ))
 }
 
 fn merge(existing: Option<String>, v: u32) -> String {
