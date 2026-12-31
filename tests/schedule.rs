@@ -711,3 +711,25 @@ fn english_never_keeps_only_one_of_two_intervals_or_windows() {
     let s = Schedule::from_english("every 15 minutes every 2 hours").unwrap();
     assert_eq!(s.as_str(), "*/15 */2 * * *");
 }
+
+#[test]
+fn english_refuses_to_mix_up_which_time_or_date_goes_with_which_day() {
+    for text in [
+        "weekdays at 9am and weekends at 11am",
+        "at 9am on mondays and at 5pm on fridays",
+        "on the 1st at 9am and the 15th at 5pm",
+        "january 5th and march 10th",
+        "on the 1st of january and the 15th of march",
+        "every monday in january and every friday in june",
+    ] {
+        let e = Schedule::from_english(text).unwrap_err();
+        assert!(e.message.contains("use two schedules"), "{text}: {e}");
+    }
+    for (text, expr) in [
+        ("mondays at 9am and fridays at 9am", "0 9 * * mon,fri"),
+        ("at 9am and 5pm on mondays and fridays", "0 9,17 * * mon,fri"),
+        ("january 1st and march 1st", "0 0 1 1,3 *"),
+    ] {
+        assert_eq!(Schedule::from_english(text).unwrap().as_str(), expr, "{text}");
+    }
+}

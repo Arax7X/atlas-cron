@@ -156,8 +156,46 @@ fn dow_field(days: &[u32]) -> String {
     d.iter().map(|i| DAYS[*i as usize]).collect::<Vec<_>>().join(",")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Said {
+    Time,
+    Weekday,
+    Date,
+    Month,
+    EveryDay,
+}
+
+/// Cron combines every time with every day, so "mondays at 9am and fridays at 5pm"
+/// would also run at 5pm on mondays. True when two kinds of word take turns
+/// (day, time, day, time) and both change from one turn to the next.
+fn paired(said: &[(Said, u32)], first: &[Said], second: &[Said]) -> bool {
+    let mut turns: Vec<(bool, Vec<(Said, u32)>)> = Vec::new();
+    for &(kind, value) in said {
+        let is_first = first.contains(&kind);
+        if !is_first && !second.contains(&kind) {
+            continue;
+        }
+        match turns.last_mut() {
+            Some((same, values)) if *same == is_first => values.push((kind, value)),
+            _ => turns.push((is_first, vec![(kind, value)])),
+        }
+    }
+    for (_, values) in &mut turns {
+        values.sort_unstable();
+        values.dedup();
+    }
+    let changes = |side: bool| {
+        let mut own = turns.iter().filter(|t| t.0 == side).map(|t| &t.1);
+        let start = own.next();
+        own.any(|values| Some(values) != start)
+    };
+    turns.len() >= 4 && changes(true) && changes(false)
+}
+
 #[derive(Default)]
 struct Spec {
+    /// Times and days in the order they were written.
+    said: Vec<(Said, u32)>,
     second: Option<String>,
     minute: Option<String>,
     hour: Option<String>,
@@ -310,6 +348,7 @@ impl Schedule {
                     ));
                 }
                 s.times.push(t);
+                s.said.push((Said::Time, t.0 * 60 + t.1));
                 i += 1 + used as usize;
                 continue;
             }
@@ -332,6 +371,9 @@ impl Schedule {
                                 return Err(two_schedules("two different intervals"));
                             }
                             interval_at = Some(start);
+                        }
+                        if matches!(w, "day" | "days" | "daily" | "nightly" | "night") {
+                            s.said.push((Said::EveryDay, 0));
                         }
                         handled
                     } => {}
@@ -376,10 +418,12 @@ impl Schedule {
                 }
                 "weekday" | "weekdays" | "workday" | "workdays" => {
                     s.dow.extend([1, 2, 3, 4, 5]);
+                    s.said.extend([1, 2, 3, 4, 5].map(|d| (Said::Weekday, d)));
                     i += 1;
                 }
                 "weekend" | "weekends" => {
                     s.dow.extend([0, 6]);
+                    s.said.extend([0, 6].map(|d| (Said::Weekday, d)));
                     i += 1;
                 }
                 "last" => {
@@ -388,6 +432,7 @@ impl Schedule {
                             Some(dates) => format!("{dates},L"),
                             None => "L".into(),
                         });
+                        s.said.push((Said::Date, 32));
                         i += 2;
                     } else {
                         return Err(err("only \"last day of the month\" is supported for `last`"));
@@ -402,9 +447,11 @@ impl Schedule {
                         if let Some(end) = end {
                             let span = (end + 7 - d) % 7;
                             s.dow.extend((0..=span).map(|n| (d + n) % 7));
+                            s.said.extend((0..=span).map(|n| (Said::Weekday, (d + n) % 7)));
                             i += 3;
                         } else {
                             s.dow.push(d);
+                            s.said.push((Said::Weekday, d));
                             i += 1;
                         }
                     } else if let Some(m) = month_index(w) {
@@ -415,13 +462,16 @@ impl Schedule {
                         if let Some(end) = end {
                             for n in 0..=(end + 12 - m) % 12 {
                                 s.month = Some(merge(s.month.take(), (m - 1 + n) % 12 + 1));
+                                s.said.push((Said::Month, (m - 1 + n) % 12 + 1));
                             }
                             i += 3;
                             continue;
                         }
                         let day = next.and_then(ordinal);
                         s.month = Some(merge(s.month.take(), m));
+                        s.said.push((Said::Month, m));
                         if let Some(d) = day {
+                            s.said.push((Said::Date, d));
                             s.dom = Some(merge(s.dom.take(), d));
                             i += 2;
                         } else {
@@ -439,12 +489,21 @@ impl Schedule {
                             )));
                         }
                         s.dom = Some(merge(s.dom.take(), d));
+                        s.said.push((Said::Date, d));
                         i += 1;
                     } else {
                         return Err(err(format!("didn't understand `{w}`")));
                     }
                 }
             }
+        }
+
+        use Said::{Date, EveryDay, Month, Time, Weekday};
+        if paired(&s.said, &[Time], &[Weekday, Date, Month, EveryDay]) {
+            return Err(two_schedules("different times for different days"));
+        }
+        if paired(&s.said, &[Month], &[Date, Weekday]) {
+            return Err(two_schedules("different days for different months"));
         }
 
         build(s)
@@ -471,6 +530,7 @@ fn two_schedules(what: &str) -> ParseError {
 
 fn merge(existing: Option<String>, v: u32) -> String {
     match existing {
+        Some(e) if e.split(',').any(|x| x == v.to_string()) => e,
         Some(e) => format!("{e},{v}"),
         None => v.to_string(),
     }
