@@ -276,6 +276,34 @@ impl Schedule {
             }
             at += 1;
         }
+        // "every evening at 7" means 19:00.
+        let part = words
+            .iter()
+            .position(|w| matches!(*w, "morning" | "mornings" | "evening" | "evenings"));
+        let told: Vec<String>;
+        if let Some(position) = part {
+            let evening = words.remove(position).starts_with("evening");
+            let mut found = false;
+            told = words
+                .iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    let hour = w.split(':').next().and_then(|h| h.parse::<u32>().ok());
+                    let after_at = i > 0 && words[i - 1] == "at";
+                    match hour {
+                        Some(1..=12) if after_at => {
+                            found = true;
+                            format!("{w}{}", if evening { "pm" } else { "am" })
+                        }
+                        _ => (*w).to_string(),
+                    }
+                })
+                .collect();
+            if !found {
+                return Err(err("say the time too, such as \"every morning at 7\""));
+            }
+            words = told.iter().map(String::as_str).collect();
+        }
         if words.is_empty() {
             return Err(err(
                 "describe when it should run, for example \"every weekday at 9am\"",
@@ -777,5 +805,39 @@ mod parts_of_an_hour {
             "every quarter hour on weekdays"
         );
         assert_eq!(cron("half past"), None, "half past");
+    }
+}
+
+#[cfg(test)]
+mod parts_of_a_day {
+    use crate::Schedule;
+
+    fn cron(text: &str) -> Option<String> {
+        Schedule::from_english(text).ok().map(|s| s.to_string())
+    }
+
+    #[test]
+    fn it_is_understood() {
+        assert_eq!(
+            cron("every morning at 7").as_deref(),
+            Some("0 7 * * *"),
+            "every morning at 7"
+        );
+        assert_eq!(
+            cron("every evening at 7:30").as_deref(),
+            Some("30 19 * * *"),
+            "every evening at 7:30"
+        );
+        assert_eq!(
+            cron("weekday mornings at 9").as_deref(),
+            Some("0 9 * * mon-fri"),
+            "weekday mornings at 9"
+        );
+        assert_eq!(cron("every morning"), None, "every morning");
+        assert_eq!(
+            cron("every evening at 9am and 5pm"),
+            None,
+            "every evening at 9am and 5pm"
+        );
     }
 }

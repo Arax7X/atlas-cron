@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Understand "every morning at 7" and evenings.
 - Understand "every half hour" and "every quarter hour".
 - "every weekday on the 1st" is refused instead of running every weekday and on the 1st; join them with "and" to get both.
 - A date together with "the last day of the month" now runs on both instead of dropping the date, and lists such as `15,L` work in expressions.
