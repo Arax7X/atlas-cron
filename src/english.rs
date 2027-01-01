@@ -484,6 +484,14 @@ impl Schedule {
                     s.hour_range = Some((a.0, end));
                     i = j + 2 + used_b as usize;
                 }
+                "quarterly" => {
+                    if s.month.is_some() {
+                        return Err(err("\"quarterly\" already chooses the months"));
+                    }
+                    s.month = Some("*/3".into());
+                    s.monthly = true;
+                    i += 1;
+                }
                 "weekday" | "weekdays" | "workday" | "workdays" => {
                     s.dow.extend([1, 2, 3, 4, 5]);
                     s.said.extend([1, 2, 3, 4, 5].map(|d| (Said::Weekday, d)));
@@ -566,6 +574,12 @@ impl Schedule {
             }
         }
 
+        if s.month
+            .as_deref()
+            .is_some_and(|m| m.starts_with('*') && m.contains(','))
+        {
+            return Err(err("\"quarterly\" already chooses the months"));
+        }
         use Said::{Date, EveryDay, Month, Time, Weekday};
         if paired(&s.said, &[Time], &[Weekday, Date, Month, EveryDay]) {
             return Err(two_schedules("different times for different days"));
@@ -891,5 +905,25 @@ mod minutes_past {
         );
         assert_eq!(cron("every day at 15 past"), None, "every day at 15 past");
         assert_eq!(cron("hourly at 75 past"), None, "hourly at 75 past");
+    }
+}
+
+#[cfg(test)]
+mod quarters {
+    use crate::Schedule;
+
+    fn cron(text: &str) -> Option<String> {
+        Schedule::from_english(text).ok().map(|s| s.to_string())
+    }
+
+    #[test]
+    fn it_is_understood() {
+        assert_eq!(cron("quarterly").as_deref(), Some("0 0 1 */3 *"), "quarterly");
+        assert_eq!(
+            cron("quarterly on the 15th at 9am").as_deref(),
+            Some("0 9 15 */3 *"),
+            "quarterly on the 15th at 9am"
+        );
+        assert_eq!(cron("quarterly in march"), None, "quarterly in march");
     }
 }

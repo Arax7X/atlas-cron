@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Understand "quarterly".
 - Understand "hourly at 15 past".
 - Understand "every morning at 7" and evenings.
 - Understand "every half hour" and "every quarter hour".
