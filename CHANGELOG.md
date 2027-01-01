@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Understand "every 3 months" (also 2, 4 and 6).
 - Understand "quarterly".
 - Understand "hourly at 15 past".
 - Understand "every morning at 7" and evenings.

@@ -348,7 +348,7 @@ impl Schedule {
 
         // "monthly on friday" means once a month, but cron would run every Friday.
         for (i, w) in words.iter().enumerate() {
-            if !matches!(*w, "month" | "monthly") {
+            if !matches!(*w, "month" | "months" | "monthly") {
                 continue;
             }
             let after = &words[i + 1..];
@@ -486,7 +486,7 @@ impl Schedule {
                 }
                 "quarterly" => {
                     if s.month.is_some() {
-                        return Err(err("\"quarterly\" already chooses the months"));
+                        return Err(two_month_choices());
                     }
                     s.month = Some("*/3".into());
                     s.monthly = true;
@@ -578,7 +578,7 @@ impl Schedule {
             .as_deref()
             .is_some_and(|m| m.starts_with('*') && m.contains(','))
         {
-            return Err(err("\"quarterly\" already chooses the months"));
+            return Err(two_month_choices());
         }
         use Said::{Date, EveryDay, Month, Time, Weekday};
         if paired(&s.said, &[Time], &[Weekday, Date, Month, EveryDay]) {
@@ -621,6 +621,10 @@ fn merge(existing: Option<String>, v: u32) -> String {
     }
 }
 
+fn two_month_choices() -> ParseError {
+    err("\"quarterly\" and \"every N months\" already choose the months")
+}
+
 fn uneven_interval(n: u32, unit: &str) -> ParseError {
     err(format!(
         "every {n} {unit}s doesn't divide evenly, so cron would leave a shorter gap; pick a number that does"
@@ -635,9 +639,32 @@ fn handled_keyword(w: &str, words: &[&str], i: &mut usize, s: &mut Spec) -> Resu
         "every" | "each" => {
             // "every 15 minutes", "every 2 hours", "every minute", "every day", "every monday"
             if let Some(n) = next.and_then(|x| x.parse::<u32>().ok()) {
+                // "every 3 months": the months restart in January, so only
+                // numbers that divide the year keep an even gap.
+                if matches!(words.get(*i + 2), Some(&("month" | "months"))) {
+                    match n {
+                        0 => return Err(err("the interval can't be 0")),
+                        1 => {}
+                        2 | 3 | 4 | 6 => {
+                            if s.month.is_some() {
+                                return Err(two_month_choices());
+                            }
+                            s.month = Some(format!("*/{n}"));
+                        }
+                        5 | 7..=11 => return Err(uneven_interval(n, "month")),
+                        _ => {
+                            return Err(err(format!(
+                                "every {n} months doesn't fit cron; use a smaller interval"
+                            )))
+                        }
+                    }
+                    s.monthly = true;
+                    *i += 3;
+                    return Ok(true);
+                }
                 let u = words.get(*i + 2).and_then(|x| unit(x)).ok_or_else(|| {
                     err(format!(
-                        "\"every {n}\" needs a unit: seconds, minutes, hours or days"
+                        "\"every {n}\" needs a unit: seconds, minutes, hours, days or months"
                     ))
                 })?;
                 if n == 0 {
@@ -925,5 +952,35 @@ mod quarters {
             "quarterly on the 15th at 9am"
         );
         assert_eq!(cron("quarterly in march"), None, "quarterly in march");
+    }
+}
+
+#[cfg(test)]
+mod every_few_months {
+    use crate::Schedule;
+
+    fn cron(text: &str) -> Option<String> {
+        Schedule::from_english(text).ok().map(|s| s.to_string())
+    }
+
+    #[test]
+    fn it_is_understood() {
+        assert_eq!(cron("every 3 months").as_deref(), Some("0 0 1 */3 *"));
+        assert_eq!(
+            cron("every 2 months on the 15th at 9am").as_deref(),
+            Some("0 9 15 */2 *")
+        );
+        assert_eq!(cron("every 6 months").as_deref(), Some("0 0 1 */6 *"));
+        assert_eq!(cron("every 1 month").as_deref(), Some("0 0 1 * *"));
+        for refused in [
+            "every 5 months",
+            "every 12 months",
+            "every 0 months",
+            "every 3 months in march",
+            "every 3 months on friday",
+            "quarterly every 2 months",
+        ] {
+            assert_eq!(cron(refused), None, "{refused}");
+        }
     }
 }
