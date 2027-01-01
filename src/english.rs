@@ -250,7 +250,7 @@ impl Schedule {
                 }
             })
             .collect();
-        let words: Vec<&str> = cleaned
+        let mut words: Vec<&str> = cleaned
             .split_whitespace()
             .flat_map(spell_out_range)
             .filter(|w| {
@@ -260,6 +260,22 @@ impl Schedule {
                 )
             })
             .collect();
+        // "every half hour", "every quarter of an hour"
+        let mut at = 0;
+        while at < words.len() {
+            let rest = &words[at..];
+            let found = match rest {
+                ["half", "hour" | "an", ..] if rest.get(1) == Some(&"hour") => Some(("30", 2)),
+                ["half", "an", "hour", ..] => Some(("30", 3)),
+                ["quarter", "hour", ..] => Some(("15", 2)),
+                ["quarter", "an", "hour", ..] => Some(("15", 3)),
+                _ => None,
+            };
+            if let Some((minutes, used)) = found {
+                words.splice(at..at + used, [minutes, "minutes"]);
+            }
+            at += 1;
+        }
         if words.is_empty() {
             return Err(err(
                 "describe when it should run, for example \"every weekday at 9am\"",
@@ -733,4 +749,33 @@ fn build(mut s: Spec) -> Result<Schedule, ParseError> {
         s.month.unwrap_or_else(|| "*".into()),
     );
     Schedule::parse(&expr)
+}
+
+#[cfg(test)]
+mod parts_of_an_hour {
+    use crate::Schedule;
+
+    fn cron(text: &str) -> Option<String> {
+        Schedule::from_english(text).ok().map(|s| s.to_string())
+    }
+
+    #[test]
+    fn it_is_understood() {
+        assert_eq!(
+            cron("every half hour").as_deref(),
+            Some("*/30 * * * *"),
+            "every half hour"
+        );
+        assert_eq!(
+            cron("every quarter of an hour").as_deref(),
+            Some("*/15 * * * *"),
+            "every quarter of an hour"
+        );
+        assert_eq!(
+            cron("every quarter hour on weekdays").as_deref(),
+            Some("*/15 * * * mon-fri"),
+            "every quarter hour on weekdays"
+        );
+        assert_eq!(cron("half past"), None, "half past");
+    }
 }
