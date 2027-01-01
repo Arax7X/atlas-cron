@@ -304,6 +304,30 @@ impl Schedule {
             }
             words = told.iter().map(String::as_str).collect();
         }
+        // "hourly at 15 past", "every hour at 30 past the hour"
+        let mut past = None;
+        if let Some(position) = words.iter().position(|w| *w == "past") {
+            let minute = position
+                .checked_sub(1)
+                .and_then(|p| words[p].parse::<u32>().ok())
+                .filter(|m| *m < 60);
+            let hourly = words.contains(&"hourly") || words.windows(2).any(|w| w == ["every", "hour"]);
+            let (Some(minute), true) = (minute, hourly) else {
+                return Err(err("write it as \"every hour at 15 past\""));
+            };
+            let from = if position >= 2 && words[position - 2] == "at" {
+                position - 2
+            } else {
+                position - 1
+            };
+            let to = if words.get(position + 1..position + 2) == Some(&["hour"]) {
+                position + 2
+            } else {
+                position + 1
+            };
+            words.drain(from..to);
+            past = Some(minute);
+        }
         if words.is_empty() {
             return Err(err(
                 "describe when it should run, for example \"every weekday at 9am\"",
@@ -550,6 +574,9 @@ impl Schedule {
             return Err(two_schedules("different days for different months"));
         }
 
+        if let Some(minute) = past {
+            s.minute = Some(minute.to_string());
+        }
         build(s)
     }
 }
@@ -839,5 +866,30 @@ mod parts_of_a_day {
             None,
             "every evening at 9am and 5pm"
         );
+    }
+}
+
+#[cfg(test)]
+mod minutes_past {
+    use crate::Schedule;
+
+    fn cron(text: &str) -> Option<String> {
+        Schedule::from_english(text).ok().map(|s| s.to_string())
+    }
+
+    #[test]
+    fn it_is_understood() {
+        assert_eq!(
+            cron("hourly at 15 past").as_deref(),
+            Some("15 * * * *"),
+            "hourly at 15 past"
+        );
+        assert_eq!(
+            cron("every hour at 30 past the hour on weekdays").as_deref(),
+            Some("30 * * * mon-fri"),
+            "every hour at 30 past the hour on weekdays"
+        );
+        assert_eq!(cron("every day at 15 past"), None, "every day at 15 past");
+        assert_eq!(cron("hourly at 75 past"), None, "hourly at 75 past");
     }
 }

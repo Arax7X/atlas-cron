@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Understand "hourly at 15 past".
 - Understand "every morning at 7" and evenings.
 - Understand "every half hour" and "every quarter hour".
 - "every weekday on the 1st" is refused instead of running every weekday and on the 1st; join them with "and" to get both.
