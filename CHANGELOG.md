@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Cutting the output short, as with `| head`, no longer ends in a panic.
 - Understand "every 3 months" (also 2, 4 and 6).
 - Understand "quarterly".
 - Understand "hourly at 15 past".
