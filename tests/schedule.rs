@@ -733,3 +733,15 @@ fn english_refuses_to_mix_up_which_time_or_date_goes_with_which_day() {
         assert_eq!(Schedule::from_english(text).unwrap().as_str(), expr, "{text}");
     }
 }
+
+#[test]
+fn seconds_are_not_dropped_when_the_hours_step() {
+    for (expr, text) in [
+        ("30 15 */2 * * *", "At second 30, at minute 15, every 2 hours"),
+        ("*/10 0 */6 * * *", "Every 10 seconds, at minute 0, every 6 hours"),
+        ("* 0 */1 * * *", "Every second, at minute 0, every hour"),
+        ("0 15 */2 * * *", "At :15, every 2 hours"),
+    ] {
+        assert_eq!(expr.parse::<Schedule>().unwrap().explain(), text, "{expr}");
+    }
+}

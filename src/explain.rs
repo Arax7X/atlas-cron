@@ -205,7 +205,8 @@ impl Schedule {
                 "at the start of every hour".to_string()
             } else if hour.any {
                 format!("at {m} minutes past every hour")
-            } else if let Some(n) = every(&hour.raw, 24) {
+            } else if let Some(n) = every(&hour.raw, 24).filter(|_| out.is_empty()) {
+                // Only without seconds: this shorter wording would drop them.
                 let tail = if n == 1 {
                     "every hour".to_string()
                 } else {

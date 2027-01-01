@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `explain` no longer leaves out the seconds when the hours repeat in steps, as in `*/10 0 */6 * * *`.
 - Cutting the output short, as with `| head`, no longer ends in a panic.
 - Understand "every 3 months" (also 2, 4 and 6).
 - Understand "quarterly".
