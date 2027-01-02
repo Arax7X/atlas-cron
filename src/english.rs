@@ -284,6 +284,7 @@ impl Schedule {
         if let Some(position) = part {
             let evening = words.remove(position).starts_with("evening");
             let mut found = false;
+            let mut twelve = false;
             told = words
                 .iter()
                 .enumerate()
@@ -291,7 +292,11 @@ impl Schedule {
                     let hour = w.split(':').next().and_then(|h| h.parse::<u32>().ok());
                     let after_at = i > 0 && words[i - 1] == "at";
                     match hour {
-                        Some(1..=12) if after_at => {
+                        Some(12) if after_at => {
+                            twelve = true;
+                            (*w).to_string()
+                        }
+                        Some(1..=11) if after_at => {
                             found = true;
                             format!("{w}{}", if evening { "pm" } else { "am" })
                         }
@@ -299,6 +304,10 @@ impl Schedule {
                     }
                 })
                 .collect();
+            if twelve {
+                // Neither "am" nor "pm" is what people reliably mean here.
+                return Err(err("12 is unclear here: write \"noon\" or \"midnight\""));
+            }
             if !found {
                 return Err(err("say the time too, such as \"every morning at 7\""));
             }
@@ -902,6 +911,8 @@ mod parts_of_a_day {
             "weekday mornings at 9"
         );
         assert_eq!(cron("every morning"), None, "every morning");
+        assert_eq!(cron("every evening at 12"), None, "every evening at 12");
+        assert_eq!(cron("every morning at 12:30"), None, "every morning at 12:30");
         assert_eq!(
             cron("every evening at 9am and 5pm"),
             None,
