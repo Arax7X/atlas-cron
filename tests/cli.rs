@@ -141,3 +141,15 @@ fn job_and_clashes_show_what_the_job_collides_with() {
         "{out}"
     );
 }
+
+#[test]
+fn reboot_jobs_run_once_when_the_runner_starts() {
+    let file = std::env::temp_dir().join(format!("reboot-{}.cron", std::process::id()));
+    std::fs::write(&file, "@reboot echo started-up\n").unwrap();
+    let (code, out) = run(&["check", file.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("1 job(s) OK"), "{out}");
+    let (code, out) = run(&["run", file.to_str().unwrap(), "--dry-run"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out.matches("would run: echo started-up").count(), 1, "{out}");
+}

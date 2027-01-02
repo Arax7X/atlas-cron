@@ -24,6 +24,6 @@ mod explain;
 pub mod schedule;
 pub mod scheduler;
 
-pub use cronfile::{CronFile, Entry, FileError};
+pub use cronfile::{short, CronFile, Entry, FileError};
 pub use schedule::{ParseError, Schedule, Upcoming};
 pub use scheduler::{Fired, Scheduler, StopHandle};

@@ -27,12 +27,17 @@ pub struct Entry {
 impl Entry {
     /// A short label for logs: the command, cut to 48 characters.
     pub fn label(&self) -> String {
-        let c = self.command.trim();
-        if c.chars().count() > 48 {
-            format!("{}…", c.chars().take(47).collect::<String>())
-        } else {
-            c.to_string()
-        }
+        short(&self.command)
+    }
+}
+
+/// The command, cut to 48 characters.
+pub fn short(command: &str) -> String {
+    let c = command.trim();
+    if c.chars().count() > 48 {
+        format!("{}…", c.chars().take(47).collect::<String>())
+    } else {
+        c.to_string()
     }
 }
 
@@ -42,6 +47,9 @@ pub struct CronFile {
     pub entries: Vec<Entry>,
     /// `NAME=value` lines, in file order.
     pub env: Vec<(String, String)>,
+    /// `@reboot` jobs as (line, command). They have no schedule: the runner
+    /// starts each one once when it starts.
+    pub reboot: Vec<(usize, String)>,
 }
 
 /// Splits a `NAME=value` line. Job lines never match: they start with a
@@ -139,6 +147,10 @@ impl CronFile {
             }
             // Crontabs write a literal `%` as `\%`, as in `date +\%F`.
             let command = command.replace("\\%", "%");
+            if expr == "@reboot" {
+                file.reboot.push((line, command));
+                continue;
+            }
             match Schedule::parse(&expr) {
                 Ok(schedule) => file.entries.push(Entry {
                     line,

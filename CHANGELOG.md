@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `@reboot` lines are accepted; `run` starts them once when it starts.
 - `\%` in a job file command is read as `%`, as cron does, so lines copied from a crontab work.
 - "every evening at 12" and "every morning at 12" are refused, instead of running at noon and at midnight; write "midnight" or "noon".
 - `explain` no longer leaves out the seconds when the hours repeat in steps, as in `*/10 0 */6 * * *`.

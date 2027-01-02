@@ -154,6 +154,8 @@ CI runs on Linux, macOS and Windows. Publishing a release on GitHub builds binar
 
 [MIT](LICENSE) © 2026 [Arax7X](https://github.com/Arax7X)
 
+An `@reboot` line in a job file runs once when `run` starts. `\%` in a command is read as `%`, as cron does.
+
 ## Checking times
 
 `atlas-cron matches "0 9 * * *" "2026-01-05 09:00"` exits 0 if the schedule runs then. `atlas-cron agenda jobs.cron --hours 48` lists every run and marks jobs that start together.

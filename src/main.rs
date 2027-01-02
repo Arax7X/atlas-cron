@@ -26,7 +26,7 @@ macro_rules! print {
     }};
 }
 
-use atlas_cron::{CronFile, Fired, Schedule, Scheduler};
+use atlas_cron::{short, CronFile, Fired, Schedule, Scheduler};
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use std::process::{Command, ExitCode};
@@ -251,12 +251,36 @@ where
         .to_string()
 }
 
+fn run_job<T: TimeZone>(command: &str, label: &str, env: &[(String, String)], tz: &T, dry_run: bool)
+where
+    T::Offset: std::fmt::Display,
+{
+    if dry_run {
+        println!("[{}] would run: {}", stamp(tz), label);
+        return;
+    }
+    println!("[{}] start  {}", stamp(tz), label);
+    let started = Instant::now();
+    match shell(command).envs(env.to_vec()).status() {
+        Ok(status) => println!(
+            "[{}] {} {} ({:.1}s)",
+            stamp(tz),
+            if status.success() { "done  " } else { "failed" },
+            label,
+            started.elapsed().as_secs_f32()
+        ),
+        Err(e) => eprintln!("[{}] error  {}: {e}", stamp(tz), label),
+    }
+}
+
 fn run_file<T>(file: CronFile, tz: T, zone: String, dry_run: bool) -> Result<(), String>
 where
     T: TimeZone + Send + Sync + 'static,
     T::Offset: Send + Sync + std::fmt::Display,
 {
     let mut scheduler = Scheduler::new(tz.clone());
+    let reboot = file.reboot;
+    let env = file.env.clone();
     for entry in file.entries {
         let env = file.env.clone();
         let tz = tz.clone();
@@ -265,32 +289,17 @@ where
         let name = format!("{}#{}", label, entry.line);
         scheduler
             .add(name, entry.schedule.as_str(), move || {
-                if dry_run {
-                    println!("[{}] would run: {}", stamp(&tz), label);
-                    return;
-                }
-                println!("[{}] start  {}", stamp(&tz), label);
-                let started = Instant::now();
-                match shell(&command).envs(env.clone()).status() {
-                    Ok(status) => println!(
-                        "[{}] {} {} ({:.1}s)",
-                        stamp(&tz),
-                        if status.success() { "done  " } else { "failed" },
-                        label,
-                        started.elapsed().as_secs_f32()
-                    ),
-                    Err(e) => eprintln!("[{}] error  {}: {e}", stamp(&tz), label),
-                }
+                run_job(&command, &label, &env, &tz, dry_run)
             })
             .map_err(|e| e.to_string())?;
     }
-    if scheduler.is_empty() {
+    if scheduler.is_empty() && reboot.is_empty() {
         return Err("no jobs in file".into());
     }
 
     println!(
         "atlas-cron: {} job(s), time zone {zone}. Press Ctrl+C to stop.",
-        scheduler.len()
+        scheduler.len() + reboot.len()
     );
     for (name, at) in scheduler.upcoming() {
         println!(
@@ -300,8 +309,20 @@ where
         );
     }
 
+    let at_start: Vec<_> = reboot
+        .into_iter()
+        .map(|(_, command)| {
+            let (env, tz) = (env.clone(), tz.clone());
+            std::thread::spawn(move || run_job(&command, &short(&command), &env, &tz, dry_run))
+        })
+        .collect();
+
     loop {
         let Some(due) = scheduler.next_due() else {
+            // Only `@reboot` jobs: let them finish before leaving.
+            for job in at_start {
+                let _ = job.join();
+            }
             return Ok(());
         };
         let wait = (due - Utc::now()).to_std().unwrap_or_default();
@@ -479,11 +500,18 @@ fn real_main() -> Result<(), (u8, String)> {
             let zone = args.tz.clone().or(file.timezone.clone());
             println!(
                 "{path}: {} job(s) OK{}",
-                file.entries.len(),
+                file.entries.len() + file.reboot.len(),
                 zone.as_ref()
                     .map(|z| format!(", time zone {z}"))
                     .unwrap_or_default()
             );
+            for (line, command) in &file.reboot {
+                println!(
+                    "  line {line:<3} {:<22} {}\n            Once, when `run` starts",
+                    "@reboot",
+                    short(command)
+                );
+            }
             for e in &file.entries {
                 let next = match &zone {
                     Some(z) => {
