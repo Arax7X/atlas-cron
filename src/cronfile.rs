@@ -137,6 +137,8 @@ impl CronFile {
                 });
                 continue;
             }
+            // Crontabs write a literal `%` as `\%`, as in `date +\%F`.
+            let command = command.replace("\\%", "%");
             match Schedule::parse(&expr) {
                 Ok(schedule) => file.entries.push(Entry {
                     line,

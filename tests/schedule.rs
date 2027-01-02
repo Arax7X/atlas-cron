@@ -745,3 +745,9 @@ fn seconds_are_not_dropped_when_the_hours_step() {
         assert_eq!(expr.parse::<Schedule>().unwrap().explain(), text, "{expr}");
     }
 }
+
+#[test]
+fn percent_escapes_are_read_as_cron_reads_them() {
+    let file = CronFile::parse("0 2 * * * tar czf \"b-$(date +\\%F).tgz\" .\n").unwrap();
+    assert_eq!(file.entries[0].command, "tar czf \"b-$(date +%F).tgz\" .");
+}
